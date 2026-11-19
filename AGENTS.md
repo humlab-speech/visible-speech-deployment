@@ -1281,10 +1281,10 @@ grep -rh '^FROM' docker/ external/*/Dockerfile external/*/docker/Dockerfile \
 | `docker/session-manager/build-context/Dockerfile` | `debian:bookworm-20260505` | date-pinned | ⚠️ This Dockerfile is **not used** by the build system — legacy only |
 | `docker/session-proxy/Dockerfile` | `alpine:3.24.3` + `apk upgrade` | version-pinned ⚠ | [hub.docker.com/_/alpine](https://hub.docker.com/_/alpine/tags) |
 | `docker/podman-socket-proxy/Dockerfile` | `node:24.22.2-alpine3.24` + `apk upgrade` | version-pinned ⚠ | npm and yarn are removed — the proxy uses only Node built-ins |
-| `docker/artic/Dockerfile` | `node:24.22.2-bookworm-slim` (build) + `nginx:1.30.6-alpine3.24` + `apk upgrade` | version-pinned ⚠ | Was the floating `nginx:alpine` |
+| `docker/artic/Dockerfile` | `node:24.22.2-bookworm-slim` (build) + `nginx:1.30.7-alpine3.24` + `apk upgrade` | version-pinned ⚠ | Was the floating `nginx:alpine`; 1.30.7 fixes CVE-2026-123007/-123633 (HTTP/2) |
 | `docker/whisper/Dockerfile` | `debian:bookworm-20260406-slim` | date-pinned | ⚠️ This Dockerfile is **not used** — superseded by WhisperVault |
 | `external/WhisperVault/container/Containerfile` | `python:3.12.11-slim` | version-pinned ⚠ | **This is the active whisperx build target.** Check [hub.docker.com/_/python](https://hub.docker.com/_/python/tags?name=3.12-slim) |
-| `external/WhisperVault/container/nginx/Containerfile` | `nginx:1.30.0-alpine3.23` | version-pinned ⚠ | nginx sidecar for optional HTTP proxy mode. Check [hub.docker.com/_/nginx](https://hub.docker.com/_/nginx/tags?name=alpine3.23) |
+| `external/WhisperVault/container/nginx/Containerfile` | `nginx:1.30.6-alpine3.24` (needs 1.30.7, upstream PR) | version-pinned ⚠ | nginx sidecar for optional HTTP proxy mode. Check [hub.docker.com/_/nginx](https://hub.docker.com/_/nginx/tags?name=alpine3.23) |
 | `external/webclient/docker/Dockerfile` | `debian:trixie-20260406` | date-pinned ✅ | Check [hub.docker.com/_/debian](https://hub.docker.com/_/debian/tags?name=trixie) |
 | `external/annotation-server/docker/Dockerfile` | `node:24.15.0-bookworm-slim` | version-pinned ⚠ | Upgraded from Node 23 (EOL April 2025). Check [hub.docker.com/_/node](https://hub.docker.com/_/node/tags?name=bookworm-slim) |
 | `external/session-manager/Dockerfile` | `node:24.19.0-bookworm-slim` + `debian:bookworm-20260505-slim` | node version-pinned ⚠, debian date-pinned ✅ | Node 24 = Active LTS. Build stages **and** the NodeSource `node_24.x` repo in the runtime stage must move together. Upgraded from bullseye (EOL June 2026); `libgit2-1.5` for bookworm |

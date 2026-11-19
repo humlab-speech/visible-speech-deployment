@@ -33,7 +33,7 @@
     "matomo-db": "docker.io/library/mariadb:10.11.19",
     "mongo": "docker.io/library/mongo:7.0.45",
     "mongo-express": "docker.io/library/mongo-express:1.0.2-20-alpine3.19",
-    "placeholder": "docker.io/library/nginx:1.30.6-alpine3.24",
+    "placeholder": "docker.io/library/nginx:1.30.7-alpine3.24",
     "tratt-build": "docker.io/library/node:24.22.2"
   },
   "vendored": {}
