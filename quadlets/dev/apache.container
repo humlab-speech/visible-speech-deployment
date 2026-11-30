@@ -38,6 +38,7 @@ NoNewPrivileges=true
 Volume=@@PROJECT_DIR@@/mounts/apache/saml/local-idp/shibboleth2.xml:/etc/shibboleth/shibboleth2.xml:Z
 Volume=@@PROJECT_DIR@@/mounts/apache/saml/local-idp/idp-metadata.xml:/etc/shibboleth/local-idp-metadata.xml:Z
 Volume=@@PROJECT_DIR@@/mounts/apache/saml/swamid/attribute-map.xml:/etc/shibboleth/attribute-map.xml:Z
+Volume=@@PROJECT_DIR@@/mounts/apache/saml/protocols.xml:/etc/shibboleth/protocols.xml:ro,Z
 
 # General volumes
 Volume=@@PROJECT_DIR@@/mounts/api-logs/logs:/var/log/api:Z

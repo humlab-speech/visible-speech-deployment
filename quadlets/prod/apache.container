@@ -38,6 +38,7 @@ NoNewPrivileges=true
 Volume=@@PROJECT_DIR@@/mounts/apache/saml/swamid/@@BASE_DOMAIN@@/shibboleth2.xml:/etc/shibboleth/shibboleth2.xml:Z
 Volume=@@PROJECT_DIR@@/mounts/apache/saml/swamid/swamid-idp.xml:/etc/shibboleth/swamid-idp.xml:Z
 Volume=@@PROJECT_DIR@@/mounts/apache/saml/swamid/attribute-map.xml:/etc/shibboleth/attribute-map.xml:Z
+Volume=@@PROJECT_DIR@@/mounts/apache/saml/protocols.xml:/etc/shibboleth/protocols.xml:ro,Z
 Volume=@@PROJECT_DIR@@/certs/md-signer2.crt:/etc/shibboleth/md-signer2.crt:Z
 
 # General volumes
