@@ -5,7 +5,7 @@ After=network-online.target
 [Container]
 ContainerName=tratt-build
 # Same Node as the build stage of docker/tratt/Dockerfile.
-Image=docker.io/library/node:24.22.2
+Image=docker.io/library/node:24.22.2-trixie-slim
 # Writes external/TRATT/dist/apps/tratt, which the dev tratt container serves
 # (quadlets/dev/tratt.container). node_modules come from the host tree,
 # installed through this same image: './visp.py npm tratt -- ci'.

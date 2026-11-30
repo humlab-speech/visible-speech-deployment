@@ -9,7 +9,7 @@
 # htdocs (see quadlets/dev/tratt.container).
 
 # Stage 1: Build the project
-FROM docker.io/library/node:24.22.2 AS build
+FROM docker.io/library/node:24.22.2-trixie-slim AS build
 
 WORKDIR /app
 

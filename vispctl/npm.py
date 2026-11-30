@@ -34,7 +34,7 @@ NPM_SERVICES: dict[str, tuple[str, str, str]] = {
     # image (quadlets/dev/tratt-build.container); visp-tratt itself is plain httpd.
     "tratt": (
         "external/TRATT",
-        "docker.io/library/node:24.22.2",
+        "docker.io/library/node:24.22.2-trixie-slim",
         "/app",
     ),
 }
@@ -47,7 +47,7 @@ NPM_EXTRA_ARGS: dict[str, list[str]] = {
 
 # Shown when the image is missing: how to get it.
 _IMAGE_HINTS: dict[str, str] = {
-    "tratt": "Run 'podman pull docker.io/library/node:24.22.2' first.",
+    "tratt": "Run 'podman pull docker.io/library/node:24.22.2-trixie-slim' first.",
 }
 
 
