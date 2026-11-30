@@ -15,8 +15,6 @@ Dockerfiles/Containerfiles define **how to build** container images. They are pa
 - `wsrng-server/` - WebSocket recording server
 - `tratt/` - TRATT annotation tool (formerly OCTRA)
 - `whisper/` - Whisper transcription service
-- `labjs/` - Lab.js experimental software
-- `hs-wsr-client/` - Speech recognition client
 
 ## What Belongs Here
 
