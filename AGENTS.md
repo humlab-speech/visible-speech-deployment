@@ -1280,7 +1280,6 @@ grep -rh '^FROM' docker/ external/*/Dockerfile external/*/docker/Dockerfile \
 | `docker/tratt/Dockerfile` | `httpd:2.4.69` + `apt-get upgrade` | version-pinned ⚠ | Runtime. Check [httpd.apache.org/security](https://httpd.apache.org/security/vulnerabilities_24.html) and [hub.docker.com/_/httpd](https://hub.docker.com/_/httpd/tags) |
 | `docker/session-manager/jupyter-session/Dockerfile` | `node:24.22.2-trixie-slim` | version-pinned ⚠ | Builder stage for container-agent only. Check [hub.docker.com/_/node](https://hub.docker.com/_/node/tags?name=alpine3.24) |
 | `docker/session-manager/jupyter-session/Dockerfile` | `quay.io/jupyter/datascience-notebook:r-4.5.3` | version-pinned ⚠ | R 4.5.x releases are infrequent. Check [quay.io/repository/jupyter/datascience-notebook](https://quay.io/repository/jupyter/datascience-notebook?tab=tags) |
-| `docker/session-manager/dev/Dockerfile` | `node:22.22.2-bookworm` | version-pinned ⚠ | Dev image only — not deployed |
 | `docker/session-proxy/Dockerfile` | `alpine:3.24.3` + `apk upgrade` | version-pinned ⚠ | [hub.docker.com/_/alpine](https://hub.docker.com/_/alpine/tags) |
 | `docker/podman-socket-proxy/Dockerfile` | `node:24.22.2-trixie-slim` + `apt-get upgrade` | version-pinned ⚠ | npm and yarn are removed — the proxy uses only Node built-ins |
 | `docker/artic/Dockerfile` | `node:24.22.2-trixie-slim` (build) + `nginx:1.30.7-alpine3.24` + `apk upgrade` | version-pinned ⚠ | Was the floating `nginx:alpine`; 1.30.7 fixes CVE-2026-123007/-123633 (HTTP/2) |
