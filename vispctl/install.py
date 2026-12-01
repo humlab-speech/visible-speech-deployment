@@ -627,13 +627,19 @@ def cleanup_disabled_optional_services(
             print(color(f"  ○ {svc.file}: removed ({env_var}=false)", Colors.YELLOW))
 
 
-def cleanup_dev_only_services(services: list[Service], mode: str, systemd_dir: Path) -> None:
+def cleanup_dev_only_services(
+    services: list[Service], mode: str, systemd_dir: Path, runner: Runner, project_dir: Path
+) -> None:
     """
-    Remove dev-only quadlet files when installing in prod mode.
+    Remove dev-only units AND their containers when installing in prod mode.
 
-    Dev-only services (e.g. mongo-express, local-idp) have no quadlet in
-    quadlets/prod/, so a dev → prod mode switch would leave previously
-    installed units (and autostart drop-ins) behind unless removed here.
+    Dev-only services (e.g. mongo-express) have no quadlet in quadlets/prod/,
+    so a dev → prod mode switch would leave previously installed units (and
+    autostart drop-ins) behind unless removed here. Removing only the unit
+    file was not enough: the container kept running unmanaged, invisible to
+    systemctl, image never refreshed by any later build or prune — a 14-month
+    old base image served as the IdP on one box exactly this way. Stop the
+    unit, then delete the container by its ContainerName.
     """
     if mode != "prod":
         return
@@ -642,10 +648,29 @@ def cleanup_dev_only_services(services: list[Service], mode: str, systemd_dir: P
         if not svc.dev_only:
             continue
         target = systemd_dir / svc.file
-        if target.exists() or target.is_symlink():
+        container_name = None
+        sources = [target] + [project_dir / "quadlets" / m / svc.file for m in ("dev", "prod")]
+        for source in sources:
+            if not source.exists():
+                continue
+            for line in source.read_text(errors="replace").splitlines():
+                if line.startswith("ContainerName="):
+                    container_name = line.split("=", 1)[1].strip()
+                    break
+            break
+        if target.exists():
             target.unlink()
             print(color(f"  ○ {svc.file}: removed (dev-only, mode=prod)", Colors.YELLOW))
         remove_autostart_dropin(systemd_dir, svc)
+        if not container_name:
+            continue
+        unit = svc.file.removesuffix(".container") + ".service"
+        runner.systemctl("stop", unit)
+        rc, _out, err = runner.run_quiet(["podman", "rm", "-f", container_name])
+        if rc == 0:
+            print(color(f"  ○ {container_name}: container removed (dev-only, mode=prod)", Colors.YELLOW))
+        elif "no such" not in err.lower() and "no container" not in err.lower():
+            print(color(f"  ⚠  {container_name}: could not remove dev-only container: {err}", Colors.YELLOW))
 
 
 def _ensure_webclient_dist(project_dir: Path, runner: Runner) -> None:
@@ -942,6 +967,10 @@ def run_install(
     setup_service_env_files(project_dir)
     print()
 
+    # Names of unit files that already existed: adoption (Phase 11) must only
+    # fire for units THIS install creates, never on re-installs.
+    preexisting_units = {p.name for p in systemd_dir.glob("*.container")} if systemd_dir.exists() else set()
+
     # --- Phase 10: quadlet installation ---
     installed, skipped, errors = install_quadlets(
         quadlets_dir,
@@ -960,8 +989,9 @@ def run_install(
         from .quadlets import remove_stale_quadlets
 
         cleanup_disabled_optional_services(all_services, disabled_optional, systemd_dir)
-        cleanup_dev_only_services(all_services, mode, systemd_dir)
+        cleanup_dev_only_services(all_services, mode, systemd_dir, runner, project_dir)
         remove_stale_quadlets(systemd_dir, project_dir, runner, stop=False)
+        adopt_unmanaged_containers(runner, services, quadlets_dir, preexisting_units)
 
     # --- Phase 12: save mode, print next steps ---
     from .quadlets import get_current_mode, set_current_mode
@@ -1054,6 +1084,45 @@ def run_install(
 
     # --- Phase 19: tell the user what is still left to do ---
     print_next_steps(project_dir, systemd_dir, runner, mode, all_services, disabled_optional)
+
+
+def adopt_unmanaged_containers(runner: Runner, services: list[Service], quadlets_dir: Path, preexisting_units: set[str]) -> None:
+    """Delete legacy containers whose name a newly-installed quadlet now claims.
+
+    A container created outside quadlet management (pre-quadlet installs,
+    hand-run podman, a removed unit file) pins its name and image forever:
+    the quadlet's podman run can never start, and `podman image prune -a`
+    can never reclaim its base — the exact mechanism by which ancient base
+    images served production unnoticed. Only fires when THIS install is the
+    first to own the unit (unit file was absent before), the container exists
+    without quadlet labels, and by name only — never touches quadlet-generated
+    containers (they carry PODMAN_SYSTEMD_UNIT / io.podman.generate-systemd labels) or services
+    whose unit already existed.
+    """
+    for svc in services:
+        if svc.type != "container":
+            continue
+        if svc.file in preexisting_units:
+            continue  # unit pre-existed this install: re-install, not adoption
+        template = quadlets_dir / svc.file
+        if not template.exists():
+            continue
+        name = None
+        for line in template.read_text(errors="replace").splitlines():
+            if line.startswith("ContainerName="):
+                name = line.split("=", 1)[1].strip()
+        if not name:
+            continue
+        rc, out, _err = runner.run_quiet(
+            ["podman", "ps", "-a", "--filter", f"name=^{name}$", "--format", "{{.Names}}\t{{.Labels}}"]
+        )
+        if rc != 0 or not out.strip():
+            continue
+        labels = out.split("\t", 1)[1] if "\t" in out else ""
+        if "PODMAN_SYSTEMD_UNIT" in labels or "io.podman.generate-systemd" in labels:
+            continue  # quadlet-born (podman>=5 label or 4.x label): restart path owns it
+        runner.run_quiet(["podman", "rm", "-f", name])
+        print(color(f"  ○ {name}: unmanaged legacy container removed; quadlet unit now owns it", Colors.YELLOW))
 
 
 def prune_dangling_images(runner: Runner) -> None:

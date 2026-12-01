@@ -595,11 +595,22 @@ def test_cleanup_dev_only_removes_units_in_prod(tmp_path):
         Service("mongo", "container", "mongo.container"),
     ]
 
-    cleanup_dev_only_services(services, "prod", systemd_dir)
+    cleanup_dev_only_services(services, "prod", systemd_dir, _NullRunner(), tmp_path)
 
     assert not (systemd_dir / "mongo-express.container").exists()
     assert not (systemd_dir / "local-idp.container").exists()
     assert (systemd_dir / "mongo.container").exists()
+
+
+class _NullRunner:
+    """cleanup_dev_only_services only touches the runner when the unit file
+    declares ContainerName=; these fixtures do not."""
+
+    def systemctl(self, *args, check=False):  # noqa: ANN001, ARG002
+        return None
+
+    def run_quiet(self, cmd):  # noqa: ANN001
+        return 0, "", ""
 
 
 def test_cleanup_dev_only_noop_in_dev(tmp_path):
@@ -609,7 +620,7 @@ def test_cleanup_dev_only_noop_in_dev(tmp_path):
 
     services = [Service("local-idp", "container", "local-idp.container", dev_only=True)]
 
-    cleanup_dev_only_services(services, "dev", systemd_dir)
+    cleanup_dev_only_services(services, "dev", systemd_dir, _NullRunner(), tmp_path)
 
     assert (systemd_dir / "local-idp.container").exists()
 
@@ -624,7 +635,7 @@ def test_cleanup_dev_only_removes_dropin(tmp_path):
 
     services = [Service("local-idp", "container", "local-idp.container", dev_only=True)]
 
-    cleanup_dev_only_services(services, "prod", systemd_dir)
+    cleanup_dev_only_services(services, "prod", systemd_dir, _NullRunner(), tmp_path)
 
     assert not (systemd_dir / "local-idp.container").exists()
     assert not dropin_dir.exists()
@@ -720,6 +731,104 @@ def test_redirect_vhost_defaults_to_tratt(redirect_tree):
 # ---------------------------------------------------------------------------
 # print_next_steps
 # ---------------------------------------------------------------------------
+
+
+class _RecordingRunner:
+    def __init__(self, ps_output=""):  # noqa: ANN001
+        self.commands = []
+        self.ps_output = ps_output
+
+    def systemctl(self, *args, check=False):  # noqa: ANN001, ARG002
+        self.commands.append(["systemctl", "--user", *args])
+        return None
+
+    def run_quiet(self, cmd):  # noqa: ANN001
+        self.commands.append(list(cmd))
+        if cmd[:3] == ["podman", "ps", "-a"]:
+            return 0, self.ps_output, ""
+        return 0, "", ""
+
+
+def _write_unit(systemd_dir, name, container_name):  # noqa: ANN001
+    systemd_dir.mkdir(parents=True, exist_ok=True)
+    (systemd_dir / f"{name}.container").write_text(f"[Container]\nContainerName={container_name}\n")
+
+
+def _svc(name, dev_only=False):  # noqa: ANN001, FBT002
+    from vispctl.service import Service
+
+    return Service(name, "container", f"{name}.container", dev_only=dev_only)
+
+
+def test_prod_install_removes_dev_only_container(tmp_path):
+    """Unit file deletion alone left the container running unmanaged — the
+    14-month-old-base-IdP failure mode. Prod install must stop AND rm it."""
+    from vispctl.install import cleanup_dev_only_services
+
+    systemd_dir = tmp_path / "systemd"
+    _write_unit(systemd_dir, "mongo-express", "mongo-express")
+    runner = _RecordingRunner()
+
+    cleanup_dev_only_services([_svc("mongo-express", dev_only=True)], "prod", systemd_dir, runner, tmp_path)
+
+    assert not (systemd_dir / "mongo-express.container").exists()
+    assert ["systemctl", "--user", "stop", "mongo-express.service"] in runner.commands
+    assert ["podman", "rm", "-f", "mongo-express"] in runner.commands
+
+
+def test_dev_mode_keeps_dev_only_services(tmp_path):
+    from vispctl.install import cleanup_dev_only_services
+
+    systemd_dir = tmp_path / "systemd"
+    _write_unit(systemd_dir, "mongo-express", "mongo-express")
+    runner = _RecordingRunner()
+
+    cleanup_dev_only_services([_svc("mongo-express", dev_only=True)], "dev", systemd_dir, runner, tmp_path)
+
+    assert (systemd_dir / "mongo-express.container").exists()
+    assert runner.commands == []
+
+
+def test_dev_only_orphan_without_unit_file_still_removed(tmp_path):
+    """The exact production class: an earlier prod install deleted the unit
+    file while the container kept running. ContainerName is resolved from the
+    repo template so the orphan is stopped and removed anyway."""
+    from vispctl.install import cleanup_dev_only_services
+
+    systemd_dir = tmp_path / "systemd"
+    systemd_dir.mkdir()
+    template_dir = tmp_path / "quadlets" / "dev"
+    template_dir.mkdir(parents=True)
+    (template_dir / "mongo-express.container").write_text("[Container]\nContainerName=mongo-express\n")
+    runner = _RecordingRunner()
+
+    cleanup_dev_only_services([_svc("mongo-express", dev_only=True)], "prod", systemd_dir, runner, tmp_path)
+
+    assert ["systemctl", "--user", "stop", "mongo-express.service"] in runner.commands
+    assert ["podman", "rm", "-f", "mongo-express"] in runner.commands
+
+
+def test_adopts_unmanaged_container_only_for_new_units(tmp_path):
+    """A legacy container (no quadlet labels) whose unit file this install
+    creates for the first time must be removed so the quadlet can own the
+    name; quadlet-born containers and re-installs are never touched."""
+    from vispctl.install import adopt_unmanaged_containers
+
+    quadlets = tmp_path / "quadlets"
+    quadlets.mkdir()
+    (quadlets / "local-idp.container").write_text("[Container]\nContainerName=local-idp\n")
+
+    runner = _RecordingRunner(ps_output="local-idp\tsome.host.label=1")
+    adopt_unmanaged_containers(runner, [_svc("local-idp")], quadlets, preexisting_units=set())
+    assert ["podman", "rm", "-f", "local-idp"] in runner.commands
+
+    runner2 = _RecordingRunner(ps_output="local-idp\tmap[PODMAN_SYSTEMD_UNIT:local-idp.service build.timestamp:x]")
+    adopt_unmanaged_containers(runner2, [_svc("local-idp")], quadlets, preexisting_units=set())
+    assert ["podman", "rm", "-f", "local-idp"] not in runner2.commands
+
+    runner3 = _RecordingRunner(ps_output="local-idp\tsome.host.label=1")
+    adopt_unmanaged_containers(runner3, [_svc("local-idp")], quadlets, preexisting_units={"local-idp.container"})
+    assert ["podman", "rm", "-f", "local-idp"] not in runner3.commands
 
 
 def test_prune_dangling_images_is_never_all(tmp_path):  # noqa: ARG001

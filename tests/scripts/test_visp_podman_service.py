@@ -136,10 +136,12 @@ def test_cmd_down_all_skips_dev_only_services_in_prod(monkeypatch):
     args = types.SimpleNamespace(services=["all"])
     vp.cmd_down(args)
 
-    assert "local-idp" not in called["services"]
+    # local-idp is production-capable infrastructure (optional via
+    # LOCAL_IDP_ENABLED, default on): with env {} it is enabled and a prod
+    # down must stop it. mongo-express remains dev-only and stays excluded.
+    assert "local-idp" in called["services"]
     assert "mongo-express" not in called["services"]
     for _, targets in called["ops"]:
-        assert "local-idp" not in targets
         assert "mongo-express" not in targets
         assert "session-manager" in targets
 
