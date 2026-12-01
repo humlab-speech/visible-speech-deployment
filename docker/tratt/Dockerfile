@@ -9,7 +9,7 @@
 # htdocs (see quadlets/dev/tratt.container).
 
 # Stage 1: Build the project
-FROM docker.io/library/node:24.22.2-trixie-slim AS build
+FROM docker.io/library/node:24.23.0-trixie-slim AS build
 
 WORKDIR /app
 
@@ -42,7 +42,7 @@ COPY . .
 RUN npm run build:release
 
 # Stage 2: Serve the built files with Apache HTTPD
-FROM docker.io/library/httpd:2.4.69
+FROM docker.io/library/httpd:2.4.71
 
 # The httpd tag pins Apache itself; the Debian packages underneath are only as
 # new as the tag's build date. Upgrade them so a --no-cache rebuild picks up

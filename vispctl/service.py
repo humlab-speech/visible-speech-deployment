@@ -30,7 +30,7 @@ DEFAULT_SERVICES: list[Service] = [
     Service("matomo-db", "container", "matomo-db.container"),
     Service("matomo", "container", "matomo.container"),
     Service("whisperx", "container", "whisperx.container"),
-    Service("local-idp", "container", "local-idp.container", dev_only=True),
+    Service("local-idp", "container", "local-idp.container"),
     Service("wsrng-server", "container", "wsrng-server.container"),
     Service("podman-socket-proxy", "container", "podman-socket-proxy.container"),
     Service("session-manager", "container", "session-manager.container"),

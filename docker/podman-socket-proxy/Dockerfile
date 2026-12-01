@@ -1,4 +1,4 @@
-FROM docker.io/library/node:24.22.2-trixie-slim
+FROM docker.io/library/node:24.23.0-trixie-slim
 
 LABEL maintainer="Visible Speech <visp@umu.se>"
 LABEL description="Body-inspecting Podman socket proxy for session-manager. Enforces image allowlist, mount path allowlist, and capability allowlist on container create calls."

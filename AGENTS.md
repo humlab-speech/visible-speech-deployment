@@ -243,7 +243,7 @@ build into `visp-tratt` (`docker/tratt/Dockerfile`, build context `external/TRAT
 ignore rules in `docker/tratt/Dockerfile.dockerignore`).
 
 **Dev mode** adds a second container, `tratt-build` (`quadlets/dev/tratt-build.container`,
-plain `node:24.22.2-trixie-slim`, `Network=none`), which runs
+plain `node:24.23.0-trixie-slim`, `Network=none`), which runs
 `nx build tratt --configuration=development --watch` over the bind-mounted
 `external/TRATT`. The dev tratt quadlet mounts its output over htdocs:
 ```
@@ -880,7 +880,7 @@ Third-party images that are pulled from registries (e.g. `docker.io/library/trae
 | `DEVELOPMENT_MODE`     | `true`                                   | `false`                             |
 | `LOG_LEVEL`            | `debug`                                  | `info`                              |
 | TLS / edge             | Docker Desktop nginx bridge (wsl/)       | Host nginx (outside repo)           |
-| Auth / IdP             | Local SimpleSAMLphp IdP (`local-idp`)    | SWAMID Shibboleth federation        |
+| Auth / IdP             | Local SimpleSAMLphp IdP (`local-idp`)    | SWAMID Shibboleth federation; `local-idp` still ships and is disabled via `LOCAL_IDP_ENABLED=false` |
 | Source mounts          | `external/` mounted into containers      | code baked into images              |
 | Quadlet source         | `quadlets/dev/`                          | `quadlets/prod/`                    |
 
@@ -1275,14 +1275,14 @@ grep -rh '^FROM' docker/ external/*/Dockerfile external/*/docker/Dockerfile \
 
 | Dockerfile | Base image | Current pin | Notes |
 |---|---|---|---|
-| `docker/apache/Dockerfile` | `debian:trixie-20261027` | date-pinned + `apt-get upgrade` ✅ | Trixie = Debian 13. The Dockerfile runs `apt-get upgrade`, so `./visp.py build apache --no-cache` gets every Debian fix regardless of the date (a cached build fetches nothing). Node 24 (NodeSource) and Composer are only in the `build-tools` stage (webclient build, dev image), never in production. Still bump the date when a new tag appears on [hub.docker.com/_/debian](https://hub.docker.com/_/debian/tags?name=trixie) |
-| `docker/tratt/Dockerfile` | `node:24.22.2-trixie-slim` | version-pinned ⚠ | Build stage only; builds `external/TRATT`. Keep in step with `quadlets/dev/tratt-build.container` and `NPM_SERVICES` in `vispctl/npm.py`. [hub.docker.com/_/node](https://hub.docker.com/_/node/tags) |
-| `docker/tratt/Dockerfile` | `httpd:2.4.69` + `apt-get upgrade` | version-pinned ⚠ | Runtime. Check [httpd.apache.org/security](https://httpd.apache.org/security/vulnerabilities_24.html) and [hub.docker.com/_/httpd](https://hub.docker.com/_/httpd/tags) |
-| `docker/session-manager/jupyter-session/Dockerfile` | `node:24.22.2-trixie-slim` | version-pinned ⚠ | Builder stage for container-agent only. Check [hub.docker.com/_/node](https://hub.docker.com/_/node/tags?name=alpine3.24) |
+| `docker/apache/Dockerfile` | `debian:trixie-20261123` | date-pinned + `apt-get upgrade` ✅ | Trixie = Debian 13. The Dockerfile runs `apt-get upgrade`, so `./visp.py build apache --no-cache` gets every Debian fix regardless of the date (a cached build fetches nothing). Node 24 (NodeSource) and Composer are only in the `build-tools` stage (webclient build, dev image), never in production. Still bump the date when a new tag appears on [hub.docker.com/_/debian](https://hub.docker.com/_/debian/tags?name=trixie) |
+| `docker/tratt/Dockerfile` | `node:24.23.0-trixie-slim` | version-pinned ⚠ | Build stage only; builds `external/TRATT`. Keep in step with `quadlets/dev/tratt-build.container` and `NPM_SERVICES` in `vispctl/npm.py`. [hub.docker.com/_/node](https://hub.docker.com/_/node/tags) |
+| `docker/tratt/Dockerfile` | `httpd:2.4.71` + `apt-get upgrade` | version-pinned ⚠ | Runtime. Check [httpd.apache.org/security](https://httpd.apache.org/security/vulnerabilities_24.html) and [hub.docker.com/_/httpd](https://hub.docker.com/_/httpd/tags) |
+| `docker/session-manager/jupyter-session/Dockerfile` | `node:24.23.0-trixie-slim` | version-pinned ⚠ | Builder stage for container-agent only. Check [hub.docker.com/_/node](https://hub.docker.com/_/node/tags?name=alpine3.24) |
 | `docker/session-manager/jupyter-session/Dockerfile` | `quay.io/jupyter/datascience-notebook:r-4.5.3` | version-pinned ⚠ | R 4.5.x releases are infrequent. Check [quay.io/repository/jupyter/datascience-notebook](https://quay.io/repository/jupyter/datascience-notebook?tab=tags) |
-| `docker/session-proxy/Dockerfile` | `alpine:3.24.3` + `apk upgrade` | version-pinned ⚠ | [hub.docker.com/_/alpine](https://hub.docker.com/_/alpine/tags) |
-| `docker/podman-socket-proxy/Dockerfile` | `node:24.22.2-trixie-slim` + `apt-get upgrade` | version-pinned ⚠ | npm and yarn are removed — the proxy uses only Node built-ins |
-| `docker/artic/Dockerfile` | `node:24.22.2-trixie-slim` (build) + `nginx:1.30.7-alpine3.24` + `apk upgrade` | version-pinned ⚠ | Was the floating `nginx:alpine`; 1.30.7 fixes CVE-2026-123007/-123633 (HTTP/2) |
+| `docker/session-proxy/Dockerfile` | `alpine:3.24.4` + `apk upgrade` | version-pinned ⚠ | [hub.docker.com/_/alpine](https://hub.docker.com/_/alpine/tags) |
+| `docker/podman-socket-proxy/Dockerfile` | `node:24.23.0-trixie-slim` + `apt-get upgrade` | version-pinned ⚠ | npm and yarn are removed — the proxy uses only Node built-ins |
+| `docker/artic/Dockerfile` | `node:24.23.0-trixie-slim` (build) + `nginx:1.30.8-alpine3.24` + `apk upgrade` | version-pinned ⚠ | Was the floating `nginx:alpine`; 1.30.7 fixed CVE-2026-123007/-123633 (HTTP/2), 1.30.8 continues the stable line |
 | `docker/whisper/Dockerfile` | `debian:bookworm-20260406-slim` | date-pinned | ⚠️ This Dockerfile is **not used** — superseded by WhisperVault |
 | `external/WhisperVault/container/Containerfile` | `python:3.12.11-slim` | version-pinned ⚠ | **This is the active whisperx build target.** Check [hub.docker.com/_/python](https://hub.docker.com/_/python/tags?name=3.12-slim) |
 | `external/WhisperVault/container/nginx/Containerfile` | `nginx:1.30.6-alpine3.24` (needs 1.30.7, upstream PR) | version-pinned ⚠ | nginx sidecar for optional HTTP proxy mode. Check [hub.docker.com/_/nginx](https://hub.docker.com/_/nginx/tags?name=alpine3.23) |

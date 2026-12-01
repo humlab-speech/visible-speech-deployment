@@ -385,7 +385,7 @@ class BuildManager:
                 )
             build_cmd = build_cmd_template
 
-        container_image = config.get("container_image", "node:24.22.2-trixie-slim")
+        container_image = config.get("container_image", "node:24.23.0-trixie-slim")
         verify_file = config.get("verify_file", "main.js")
 
         print(color(f"Building {name} (containerized Node.js build)...", Colors.CYAN))
@@ -696,7 +696,7 @@ NODE_BUILD_CONFIGS: dict[str, dict] = {
         "default_config": "visp.dev",
         "verify_file": "index.php",
         # Angular 18 requires Node ^18.19.1 || ^20.11.1 || >=22.0.0
-        "container_image": "node:24.22.2-trixie-slim",
+        "container_image": "node:24.23.0-trixie-slim",
     },
 }
 

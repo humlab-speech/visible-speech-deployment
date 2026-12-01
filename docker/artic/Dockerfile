@@ -7,7 +7,7 @@
 ############################
 # 1) Base deps stage
 ############################
-FROM docker.io/library/node:24.22.2-trixie-slim AS deps
+FROM docker.io/library/node:24.23.0-trixie-slim AS deps
 WORKDIR /app
 
 # Install deps first (better caching)
@@ -17,7 +17,7 @@ RUN npm ci
 ############################
 # 2) Development stage
 ############################
-FROM docker.io/library/node:24.22.2-trixie-slim AS development
+FROM docker.io/library/node:24.23.0-trixie-slim AS development
 WORKDIR /app
 
 # Reuse node_modules from deps stage
@@ -31,7 +31,7 @@ CMD ["npx", "vite", "--host", "0.0.0.0", "--port", "9000"]
 ############################
 # 3) Build stage (creates static assets)
 ############################
-FROM docker.io/library/node:24.22.2-trixie-slim AS build
+FROM docker.io/library/node:24.23.0-trixie-slim AS build
 WORKDIR /app
 
 COPY --from=deps /app/node_modules ./node_modules
@@ -42,7 +42,7 @@ RUN npm run build:svelte
 ############################
 # 4) Production stage (serves built assets)
 ############################
-FROM docker.io/library/nginx:1.30.7-alpine3.24 AS production
+FROM docker.io/library/nginx:1.30.8-alpine3.24 AS production
 
 # Patch the Alpine packages past the tag's build date.
 RUN apk upgrade --no-cache

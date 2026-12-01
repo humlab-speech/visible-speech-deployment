@@ -1,11 +1,11 @@
 [Unit]
-Description=Local SimpleSAMLphp IdP (Dev Only)
+Description=Local SimpleSAMLphp IdP (SimpleSAMLphp IdP)
 After=network-online.target visp-net.service
 Wants=visp-net.service
 
 [Container]
 ContainerName=local-idp
-Image=docker.io/cirrusid/simplesamlphp:v2.4.2
+Image=docker.io/cirrusid/simplesamlphp:v2.5.3.1.20261023T014150
 Network=visp-net.network
 EnvironmentFile=@@PROJECT_DIR@@/.env
 Environment=SSP_APACHE_ALIAS=simplesaml/

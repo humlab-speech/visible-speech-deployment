@@ -5,7 +5,7 @@
 # Node and Composer are build tools: they live in 'build-tools' below, so
 # they (and their bundled npm packages) never reach production.
 # ------------------------------------------------------------
-FROM docker.io/library/debian:trixie-20261027 AS base
+FROM docker.io/library/debian:trixie-20261123 AS base
 
 LABEL maintainer="Johan von Boer <johan.von.boer@umu.se>"
 LABEL description="Debian Apache + Shibboleth + PHP (Sury) + Node, for VISP webserver/router/auth layer"
@@ -72,7 +72,7 @@ RUN curl -fsSL https://deb.nodesource.com/setup_24.x | bash - && \
     apt-get install -y --no-install-recommends nodejs && \
     rm -rf /var/lib/apt/lists/*
 
-RUN curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer
+RUN curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer --version=2.9.8
 
 
 # ------------------------------------------------------------

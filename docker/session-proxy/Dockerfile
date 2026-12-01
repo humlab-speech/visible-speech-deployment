@@ -1,4 +1,4 @@
-FROM docker.io/library/alpine:3.24.3
+FROM docker.io/library/alpine:3.24.4
 
 LABEL maintainer="Visible Speech <visp@umu.se>"
 LABEL description="Tinyproxy sidecar for network-isolated VISP session containers"

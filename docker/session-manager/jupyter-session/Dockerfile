@@ -1,5 +1,5 @@
 # Stage 1: Build container-agent (no host npm needed!)
-FROM docker.io/library/node:24.22.2-trixie-slim AS container_agent_builder
+FROM docker.io/library/node:24.23.0-trixie-slim AS container_agent_builder
 WORKDIR /build
 COPY ./container-agent /build/
 RUN npm install && \
