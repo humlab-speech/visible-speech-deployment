@@ -1044,11 +1044,35 @@ def run_install(
         else:
             print(color("No container services to restart.", Colors.GREEN))
 
-    # --- Phase 17: record the installed VISP version ---
+    # --- Phase 17: reclaim dangling build layers ---
+    # Runs after Phase 16, so quadlets are confirmed up (dangling is
+    # unreachable-by-definition either way, but never prune mid-restart).
+    prune_dangling_images(runner)
+
+    # --- Phase 18: record the installed VISP version ---
     _record_installed_version(project_dir, fresh_install)
 
-    # --- Phase 18: tell the user what is still left to do ---
+    # --- Phase 19: tell the user what is still left to do ---
     print_next_steps(project_dir, systemd_dir, runner, mode, all_services, disabled_optional)
+
+
+def prune_dangling_images(runner: Runner) -> None:
+    """Reclaim dangling intermediate images after a converge/build cycle.
+
+    Multi-stage builds and CVE-tag base refreshes orphan whole layer chains;
+    on a 120G box the residue is routinely several GB and grows every
+    converge. Dangling-only is deliberate: NEVER pass -a/--all, because the
+    session runtime images (visp-jupyter-session, visp-session-proxy) have no
+    running container between spawns and an --all prune would eat them.
+    Failure is a missed cleanup, not a failed install — report and continue.
+    """
+    rc, out, err = runner.run_quiet(["podman", "image", "prune", "--filter", "dangling=true", "-f"])
+    if rc != 0:
+        print(color(f"⚠  Dangling image prune failed: {err or out}", Colors.YELLOW))
+        return
+    deleted = [line for line in out.splitlines() if line.strip()]
+    if deleted:
+        print(color(f"✓ Pruned {len(deleted)} dangling image layer(s) reclaimed at converge.", Colors.GREEN))
 
 
 def _record_installed_version(project_dir: Path, fresh_install: bool) -> None:

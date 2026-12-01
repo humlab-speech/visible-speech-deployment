@@ -722,6 +722,39 @@ def test_redirect_vhost_defaults_to_tratt(redirect_tree):
 # ---------------------------------------------------------------------------
 
 
+def test_prune_dangling_images_is_never_all(tmp_path):  # noqa: ARG001
+    """Converge must prune only dangling layers: --all would delete the
+    session runtime images, which legitimately run no container until a
+    session spawns."""
+    from vispctl.install import prune_dangling_images
+
+    commands = []
+
+    class FakeRunner:
+        def run_quiet(self, cmd):  # noqa: ANN001
+            commands.append(list(cmd))
+            return 0, "Deleted Image: sha256:deadbeef", ""
+
+    prune_dangling_images(FakeRunner())
+
+    assert len(commands) == 1
+    cmd = commands[0]
+    assert cmd[:3] == ["podman", "image", "prune"]
+    assert "--filter" in cmd and "dangling=true" in cmd
+    assert "-a" not in cmd and "--all" not in cmd
+
+
+def test_prune_dangling_images_failure_is_not_fatal(tmp_path):  # noqa: ARG001
+    """A failed prune is a missed cleanup, not a failed install."""
+    from vispctl.install import prune_dangling_images
+
+    class FailingRunner:
+        def run_quiet(self, cmd):  # noqa: ANN001
+            return 125, "", "some daemon error"
+
+    prune_dangling_images(FailingRunner())  # must not raise
+
+
 class _StateRunner:
     """Fake runner: which images exist and which units are active."""
 
