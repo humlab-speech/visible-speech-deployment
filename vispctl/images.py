@@ -112,6 +112,32 @@ def _classify_tag(tag: str) -> str:
     return "unpinned"
 
 
+def dockerfile_base_refs(project_dir: Path) -> List[Tuple[Path, str]]:
+    """Every registry FROM ref in docker/**/Dockerfile, with its file.
+
+    Skips localhost/ images (ours, built), ARG-parameterised FROMs (defaults
+    live in external repos and the release.json images section), and build
+    stage aliases.
+    """
+    import re
+
+    out: List[Tuple[Path, str]] = []
+    seen: set[Tuple[Path, str]] = set()
+    for dockerfile in sorted((project_dir / "docker").rglob("Dockerfile")):
+        for line in dockerfile.read_text(errors="replace").splitlines():
+            m = re.match(r"^FROM\s+(docker\.io|quay\.io|ghcr\.io)/\S+", line)
+            if not m:
+                continue
+            ref = line.split()[1]
+            if ref.startswith("localhost/") or "${" in ref:
+                continue
+            item = (dockerfile, ref)
+            if item not in seen:
+                seen.add(item)
+                out.append(item)
+    return out
+
+
 def scan_third_party_images(project_dir: Path, mode: str) -> Dict[str, List[str]]:
     """Map each registry image the quadlets of *mode* run to the quadlets using it.
 

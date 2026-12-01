@@ -25,6 +25,108 @@ REPO = Path(__file__).resolve().parents[2]
 # ── the repository's own release.json ─────────────────────────────────────────────
 
 
+class _FakeRegistry:
+    """RegistryClient stand-in: tags per repo path, no network."""
+
+    def __init__(self, table):  # noqa: ANN001
+        self.table = table
+
+    def list_tags(self, ref):  # noqa: ANN001
+        return self.table[ref.repository if hasattr(ref, "repository") else str(ref)]
+
+
+def test_stale_patch_pin_blocks_release(tmp_path):
+    """The local-idp class of bug: a pinned tag the registry has patched past
+    within the same series must make release check red, not ride along."""
+    from vispctl.release import Manifest, stale_image_pins
+
+    manifest = Manifest(tmp_path / "release.json", {"visp": "9.9.9", "images": {"local-idp": "docker.io/cirrusid/simplesamlphp:v2.4.2"}})
+    registry = _FakeRegistry({"cirrusid/simplesamlphp": ["v2.4.2", "v2.4.4", "v2.5.3.1"]})
+
+    errors, warnings = stale_image_pins(manifest, tmp_path, client=registry)
+
+    assert any("v2.4.4" in e and "stale" in e for e in errors)
+    assert not warnings
+
+
+def test_fresh_pin_passes_gate(tmp_path):
+    from vispctl.release import Manifest, stale_image_pins
+
+    manifest = Manifest(tmp_path / "release.json", {"visp": "9.9.9", "images": {"matomo-db": "docker.io/library/mariadb:10.11.20"}})
+    registry = _FakeRegistry({"library/mariadb": ["10.11.19", "10.11.20", "13.1.2"]})
+
+    errors, warnings = stale_image_pins(manifest, tmp_path, client=registry)
+
+    assert errors == []
+    assert any("13.1.2" in w for w in warnings)  # different series: warn, never block
+
+
+def test_variant_suffix_never_crosses(tmp_path):
+    """1.30.7-alpine3.24 must not be held against 1.30.8-debian or plain 1.30.8."""
+    from vispctl.release import Manifest, stale_image_pins
+
+    manifest = Manifest(tmp_path / "release.json", {"visp": "9.9.9", "images": {"placeholder": "docker.io/library/nginx:1.30.7-alpine3.24"}})
+    registry = _FakeRegistry({"library/nginx": ["1.30.7-alpine3.24", "1.30.8-trixie", "1.30.8-perl", "1.31.10-alpine3.24"]})
+
+    errors, warnings = stale_image_pins(manifest, tmp_path, client=registry)
+
+    assert errors == []  # no newer -alpine3.24 in the 1.30 line
+    assert any("1.31.10-alpine3.24" in w for w in warnings)
+
+
+def test_arch_orphan_tag_is_skipped_for_usable_ones(tmp_path):
+    """v2.5.3.1 class of bug: upstream pushed an arm64-only tag as the line's
+    newest. The gate must not recommend an Exec-format-error; it falls back to
+    the newest usable tag in the same line."""
+    from vispctl.release import Manifest, stale_image_pins
+
+    manifest = Manifest(tmp_path / "release.json", {"visp": "9.9.9", "images": {"local-idp": "docker.io/cirrusid/simplesamlphp:v2.4.2"}})
+
+    class ArchRegistry(_FakeRegistry):
+        def supports_tag(self, ref, tag):  # noqa: ANN001
+            return tag != "v2.4.4"  # pretend v2.4.4 is arch-broken
+
+    registry = ArchRegistry({"cirrusid/simplesamlphp": ["v2.4.2", "v2.4.4", "v2.4.5", "v2.5.3.1"]})
+
+    errors, warnings = stale_image_pins(manifest, tmp_path, client=registry)
+
+    assert any("v2.4.5" in e and "stale" in e for e in errors)
+    assert not any("v2.4.4" in e for e in errors)
+
+
+def test_rolling_tags_are_not_stale(tmp_path):
+    from vispctl.release import Manifest, stale_image_pins
+
+    manifest = Manifest(tmp_path / "release.json", {"visp": "9.9.9", "images": {"x": "docker.io/library/alpine:latest"}})
+    registry = _FakeRegistry({"library/alpine": ["latest", "3.24.4"]})
+
+    errors, warnings = stale_image_pins(manifest, tmp_path, client=registry)
+
+    assert errors == [] and warnings == []
+
+
+def test_unreachable_registry_warns_but_does_not_block(tmp_path):
+    from vispctl.release import Manifest, stale_image_pins
+
+    class Dead:
+        def list_tags(self, ref):  # noqa: ANN001
+            raise OSError("registry down")
+
+    manifest = Manifest(tmp_path / "release.json", {"visp": "9.9.9", "images": {"mongo": "docker.io/library/mongo:7.0.48"}})
+    errors, warnings = stale_image_pins(manifest, tmp_path, client=Dead())
+
+    assert errors == [] and any("freshness unchecked" in w for w in warnings)
+
+
+def _line_newer_variant_matrix():
+    from vispctl.release import _line_newer
+
+    same, newer = _line_newer("v2.4.2", ["v2.4.2", "v2.4.4", "v2.5.3.1"])
+    assert same == "v2.4.4" and newer == "v2.5.3.1"
+    same, newer = _line_newer("1.30.7-alpine3.24", ["1.30.7-alpine3.24", "1.30.8-debian"])
+    assert same == "1.30.7-alpine3.24" and newer == "1.30.7-alpine3.24"
+
+
 def test_repo_release_json_is_consistent():
     """release.json must match quadlets/ and the Dockerfiles, and pin every component.
 

@@ -182,9 +182,14 @@ def _cmd_release_check(args) -> int:
     manifest = Manifest.load(project_dir)
     errors = check_manifest(manifest, project_dir)
     if not args.offline:
+        from .release import stale_image_pins
         from .release_create import pin_problems
 
         errors += pin_problems(manifest, project_dir, trunk=not args.allow_off_trunk)
+        stale_errors, stale_warnings = stale_image_pins(manifest, project_dir)
+        for w in stale_warnings:
+            print(color(f"⚠  {w}", Colors.YELLOW))
+        errors += stale_errors
     try:
         upgrades = discover_upgrades(project_dir)
     except ConfigError as e:

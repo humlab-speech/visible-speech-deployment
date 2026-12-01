@@ -231,6 +231,116 @@ def check_manifest(manifest: Manifest, project_dir: Path) -> list[str]:
     return errors
 
 
+def stale_image_pins(manifest: Manifest, project_dir: Path, client=None) -> tuple[list[str], list[str]]:
+    """(errors, warnings) for image pins the registry has left behind.
+
+    Errors fire when a pinned tag is behind another tag in the SAME numeric
+    line and variant suffix (10.11.19 vs 10.11.20): that gap is missing
+    upstream CVE patches, non-negotiable at release time. Falling behind only
+    at minor/major granularity is a warning — choosing stable-vs-mainline or
+    holding a database major back is a human decision the release owns.
+    Deliberately quiet about 'latest'/'bookworm'-style tags: they cannot be
+    stale by definition (and the unpinned warning already fires elsewhere).
+    """
+    import re
+
+    from .registry import ImageRef, RegistryClient
+
+    if client is None:
+        client = RegistryClient()
+
+    refs: dict[str, str] = {}  # ref -> where it is pinned
+    for service, ref in manifest.images.items():
+        refs.setdefault(ref, f"images.{service}")
+    from .images import dockerfile_base_refs  # scan helper added in same commit
+
+    for path, ref in dockerfile_base_refs(project_dir):
+        refs.setdefault(ref, str(path.relative_to(project_dir)))
+
+    errors: list[str] = []
+    warnings: list[str] = []
+    for ref, where in sorted(refs.items()):
+        try:
+            parsed = ImageRef.parse(ref)
+        except Exception:
+            continue
+        if not parsed.tag or not re.match(r"^v?\d+\.\d+", parsed.tag):
+            continue  # rolling or non-numeric tags: freshness is meaningless
+        try:
+            tags = client.list_tags(parsed)
+        except Exception as e:  # registry unreachable: the gate must not brick offline use
+            warnings.append(f"{where} {ref}: registry tags unreadable ({e}) — freshness unchecked")
+            continue
+        same_minor, same_major, other_major = _series_newer(parsed.tag, tags)
+        if same_minor and not _tag_usable(client, parsed, same_minor):
+            # upstream mis-push: the 'newest' tag of the line is not buildable
+            # on this host's arch — fall back to the newest usable tag in line
+            same_minor = next(
+                (t for t in _series_candidates(parsed.tag, tags) if _tag_usable(client, parsed, t)),
+                None,
+            )
+        if same_minor:
+            errors.append(f"{where}: {ref} is stale — registry serves {same_minor} in the same series")
+        elif same_major:
+            warnings.append(f"{where}: {ref} — newer in the same major: {same_major} (series choice: deliberate?)")
+        elif other_major:
+            warnings.append(f"{where}: {ref} — newest on registry is {other_major} (different major: deliberate hold?)")
+    return errors, warnings
+
+
+def _series_candidates(tag: str, tags: list[str]) -> list[str]:
+    """Newer tags in tag's own major.minor line, descending by version."""
+    from .registry import _version_key
+
+    key = _version_key(tag)
+    if not key:
+        return []
+    shape, numbers, variant = key
+    hits = []
+    for t in tags:
+        k = _version_key(t)
+        if k and k[0] == shape and k[2] == variant and k[1] > numbers and k[1][:2] == numbers[:2]:
+            hits.append(t)
+    return sorted(hits, key=lambda t: _version_key(t)[1], reverse=True)
+
+
+def _tag_usable(client, parsed, tag: str) -> bool:
+    """Ask the client about host-architecture usability when it can answer."""
+    probe = getattr(client, "supports_tag", None)
+    return True if probe is None else bool(probe(parsed, tag))
+
+
+def _series_newer(tag: str, tags: list[str]) -> tuple[str | None, str | None, str | None]:
+    """Newest strictly-newer tag of the same shape+variant, at three scopes:
+    same major.minor line, same major, other major.
+
+    Shape includes the variant suffix with digits blanked (registry._version_key
+    semantics), so '1.30.7-alpine3.24' competes only against other alpine tags
+    and never against '-debian' siblings or plain '1.30.7'.
+    """
+    from .registry import _version_key
+
+    key = _version_key(tag)
+    if not key:
+        return None, None, None
+    shape, numbers, variant = key
+    newer: list[tuple[str, tuple]] = []
+    for t in tags:
+        k = _version_key(t)
+        if k and k[0] == shape and k[2] == variant and k[1] > numbers:
+            newer.append((t, k))
+
+    def pick(pred):
+        hits = [t for t, k in newer if pred(k[1])]
+        return max(hits, key=lambda t: _version_key(t)[1]) if hits else None
+
+    return (
+        pick(lambda n: n[:2] == numbers[:2]),
+        pick(lambda n: n[0] == numbers[0]),
+        pick(lambda n: n[0] != numbers[0]),
+    )
+
+
 # ── the installed-version record ──────────────────────────────────────────────────
 
 

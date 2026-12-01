@@ -177,6 +177,37 @@ class RegistryClient:
                 url = _next_link(resp.headers.get("Link"), ref.registry)
         return tags
 
+    def supports_tag(self, ref: ImageRef, tag: str) -> bool:
+        """True if *tag* provides the host's architecture (or cannot be checked).
+
+        Upstream occasionally pushes a plain version tag built from a single
+        machine — an arm64-only 'v2.5.3.1' while the real release rides the
+        timestamped tag. A freshness gate that trusts such orphan tags turns
+        its own recommendation into an Exec format error, so callers must be
+        able to ask. Conservative on errors: unknown is assumed usable so
+        staleness stays visible.
+        """
+        import platform
+
+        host = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine(), platform.machine())
+        accept = ",".join(
+            (
+                "application/vnd.docker.distribution.manifest.list.v2+json",
+                "application/vnd.oci.image.index.v1+json",
+                "application/vnd.docker.distribution.manifest.v2+json",
+                "application/vnd.oci.image.manifest.v1+json",
+            )
+        )
+        try:
+            doc = json.loads(self._request(ref, f"https://{ref.registry}/v2/{ref.repository}/manifests/{tag}", headers={"Accept": accept}).read())
+            if "manifests" in doc:
+                return any(m.get("platform", {}).get("architecture") == host for m in doc["manifests"])
+            cfg_digest = doc["config"]["digest"]
+            cfg = json.loads(self._request(ref, f"https://{ref.registry}/v2/{ref.repository}/blobs/{cfg_digest}").read())
+            return cfg.get("architecture") == host
+        except Exception:
+            return True
+
     def tag_digest(self, ref: ImageRef, tag: str | None = None) -> str:
         """Return the digest the registry currently serves for *tag* (default: ref's own tag)."""
         tag = tag or ref.tag
