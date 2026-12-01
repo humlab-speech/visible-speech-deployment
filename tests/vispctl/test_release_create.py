@@ -93,7 +93,8 @@ def test_creates_commit_and_tag_from_checkouts(project, capsys):
         )
     _git(project, "commit", "-qam", "bump mongo")
 
-    assert create_release(project, "1.1.0", assume_yes=True, fetch=False) == 0
+    # a pushed feature branch: fetchable, but off trunk, so it needs the flag
+    assert create_release(project, "1.1.0", assume_yes=True, fetch=False, allow_off_trunk=True) == 0
 
     m = _manifest(project)
     assert m["visp"] == "1.1.0"
@@ -132,6 +133,29 @@ def test_unpushed_commit_needs_allow_unpushed(project, capsys):
     assert create_release(project, "1.1.0", assume_yes=True, fetch=False) == 1
     assert "artic" in capsys.readouterr().out
     assert create_release(project, "1.1.0", assume_yes=True, fetch=False, allow_unpushed=True) == 0
+
+
+def test_refuses_a_pin_on_an_unmerged_branch(project, capsys):
+    # what happened with VISP 1.2.2: session-manager was checked out on a pull
+    # request's branch, which is pushed (so fetchable) but not merged
+    _push_new_commit(project, "session-manager", branch="fix/open-pr")
+    before = (project / "release.json").read_text()
+    assert create_release(project, "1.1.0", assume_yes=True, fetch=False) == 1
+    out = capsys.readouterr().out
+    assert "session-manager" in out and "is not on origin/main" in out and "--allow-off-trunk" in out
+    assert (project / "release.json").read_text() == before
+    assert release_tags(project) == ["1.0.0"]
+
+
+def test_a_merged_branch_is_on_trunk(project):
+    work = project / "external" / "session-manager"
+    sha = _push_new_commit(project, "session-manager", branch="fix/merged")
+    _git(work, "checkout", "-q", "main")
+    _git(work, "merge", "-q", "--no-ff", "-m", "Merge fix/merged", "fix/merged")
+    _git(work, "push", "-q", "origin", "main")
+    _git(work, "checkout", "-q", sha)  # the checkout still sits on the branch's commit
+    assert create_release(project, "1.1.0", assume_yes=True, fetch=False) == 0
+    assert _manifest(project)["components"]["session-manager"]["ref"] == sha
 
 
 def test_remote_pins_origin_tip_not_local_checkout(project):
@@ -192,12 +216,15 @@ def test_pin_problems_flags_an_unfetchable_or_missing_pin(project):
     m = Manifest.load(project)
     m.components["artic"] = {"ref": local}
     m.components["webclient"] = {"ref": "f" * 40}
-    problems = pin_problems(m, project, fetch=False)
+    problems = pin_problems(m, project, fetch=False, trunk=False)
     assert any("artic" in p and "no remote branch or tag" in p for p in problems)
     assert any("webclient" in p and "does not exist" in p for p in problems)
-    # a tag on origin is enough, like a branch
+    # a tag on origin is enough to fetch it, like a branch
     _git(project / "external" / "artic", "tag", "keep", local)
-    assert not any("artic" in p for p in pin_problems(m, project, fetch=False))
+    assert not any("artic" in p for p in pin_problems(m, project, fetch=False, trunk=False))
+    # but it is not on trunk
+    assert any("artic" in p and "not on origin/main" in p for p in pin_problems(m, project, fetch=False))
+    assert not any("artic" in p for p in pin_problems(m, project, fetch=False, trunk_exempt=frozenset({"artic"})))
 
 
 def test_a_previously_vendored_pin_counts_as_the_components(project, capsys):

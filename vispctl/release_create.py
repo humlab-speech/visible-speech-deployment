@@ -7,7 +7,8 @@ One command instead of new → pin → sync → check → commit → tag:
 2. copy the image and vendored pins from ``quadlets/`` and the Dockerfiles,
 3. refuse anything a server could not reproduce: uncommitted changes, commits
    that are on no remote branch, a missing repository, a version that is not
-   newer than the last release tag,
+   newer than the last release tag; and commits that are not on the
+   component's default branch (an unmerged pull request, say),
 4. show what changed since the previous release and ask,
 5. commit ``release.json`` (and ``upgrades/``) and tag ``v<version>``.
 
@@ -72,17 +73,29 @@ def previous_release_pins(project_dir: Path, before: str | None = None) -> tuple
     return tags[-1], {name: ref for name, ref in pins.items() if ref}
 
 
-def pin_problems(manifest: Manifest, project_dir: Path, fetch: bool = True, fetchable: bool = True) -> list[str]:
+def pin_problems(
+    manifest: Manifest,
+    project_dir: Path,
+    fetch: bool = True,
+    fetchable: bool = True,
+    trunk: bool = True,
+    trunk_exempt: frozenset[str] = frozenset(),
+) -> list[str]:
     """What ``release check``'s shape checks cannot see: whether the pinned commits work.
 
     - every pin must exist and be reachable from a branch or tag on origin, or a
       server's ``deploy update`` cannot fetch it;
+    - every pin must be on origin's default branch. Being fetchable is not
+      enough: a pushed feature branch is fetchable, and pinning it ships
+      unmerged code (and a squash merge, deleting the branch, would leave the
+      release pointing at a commit no branch holds);
     - every pin must contain the previous release's pin of that component. A pin
       that is older, or on a side branch, silently takes back what the servers
       run today; move it forward (``release pin <name>``).
 
     *fetchable* False skips the first check (``release create`` makes it itself,
-    with ``--allow-unpushed`` as the way out).
+    with ``--allow-unpushed`` as the way out). *trunk* False skips the second
+    (``--allow-off-trunk``), as does naming the component in *trunk_exempt*.
     """
     problems: list[str] = []
     since, previous = previous_release_pins(project_dir, before=manifest.version)
@@ -106,6 +119,10 @@ def pin_problems(manifest: Manifest, project_dir: Path, fetch: bool = True, fetc
         on_tag = fetchable and repo.run_git(["tag", "--contains", sha], check=False).stdout.strip()
         if fetchable and not on_branch and not on_tag:
             problems.append(f"{name}: {sha[:8]} is on no remote branch or tag, so servers cannot fetch it")
+        if trunk and name not in trunk_exempt:
+            problem = _off_trunk_problem(repo, name, sha)
+            if problem:
+                problems.append(problem)
         before = previous.get(name.lower())
         if before and before != sha:
             known = repo.run_git(["cat-file", "-e", f"{before}^{{commit}}"], check=False).returncode == 0
@@ -118,6 +135,23 @@ def pin_problems(manifest: Manifest, project_dir: Path, fetch: bool = True, fetc
                     f" ({missing} commit(s) the servers run would be lost)"
                 )
     return problems
+
+
+def _default_branch(repo: GitRepository) -> str | None:
+    return repo.get_default_branch() or next((b for b in ("main", "master") if repo.has_remote_branch(b)), None)
+
+
+def _off_trunk_problem(repo: GitRepository, name: str, sha: str) -> str | None:
+    """Why *sha* is not on origin's default branch, or None when it is."""
+    branch = _default_branch(repo)
+    if branch is None:
+        return f"{name}: cannot determine origin's default branch, so {sha[:8]} cannot be checked against it"
+    if repo.run_git(["merge-base", "--is-ancestor", sha, f"origin/{branch}"], check=False).returncode == 0:
+        return None
+    return (
+        f"{name}: {sha[:8]} is not on origin/{branch} — merge it first (an open pull request?),"
+        " or pass --allow-off-trunk"
+    )
 
 
 def component_heads(external_dir: Path, remote: bool = False, fetch: bool = True) -> list[ComponentHead]:
@@ -137,9 +171,7 @@ def component_heads(external_dir: Path, remote: bool = False, fetch: bool = True
                 head.problem = f"git fetch failed in external/{name}"
                 continue
         if remote:
-            branch = repo.get_default_branch() or next(
-                (b for b in ("main", "master") if repo.has_remote_branch(b)), None
-            )
+            branch = _default_branch(repo)
             if branch is None:
                 head.problem = "cannot determine origin's default branch"
                 continue
@@ -194,6 +226,7 @@ def create_release(
     version: str | None = None,
     remote: bool = False,
     allow_unpushed: bool = False,
+    allow_off_trunk: bool = False,
     commit: bool = True,
     assume_yes: bool = False,
     fetch: bool = True,
@@ -246,8 +279,20 @@ def create_release(
     except ConfigError as e:
         problems.append(str(e))
     problems += check_manifest(manifest, project_dir) if not problems else []
-    # fetched above; unpushed pins were reported (or allowed) above
-    problems += pin_problems(manifest, project_dir, fetch=False, fetchable=False) if not problems else []
+    # fetched above; unpushed pins were reported (or allowed) above, and are off
+    # trunk by definition, so --allow-unpushed covers that too
+    problems += (
+        pin_problems(
+            manifest,
+            project_dir,
+            fetch=False,
+            fetchable=False,
+            trunk=not allow_off_trunk,
+            trunk_exempt=frozenset(h.name for h in unpushed),
+        )
+        if not problems
+        else []
+    )
     try:
         upgrades = discover_upgrades(project_dir)
     except ConfigError as e:

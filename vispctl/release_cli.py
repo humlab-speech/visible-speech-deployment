@@ -171,6 +171,7 @@ def _cmd_release_create(args) -> int:
         version=args.version,
         remote=args.remote,
         allow_unpushed=args.allow_unpushed,
+        allow_off_trunk=args.allow_off_trunk,
         commit=not args.no_commit,
         assume_yes=args.yes,
     )
@@ -183,7 +184,7 @@ def _cmd_release_check(args) -> int:
     if not args.offline:
         from .release_create import pin_problems
 
-        errors += pin_problems(manifest, project_dir)
+        errors += pin_problems(manifest, project_dir, trunk=not args.allow_off_trunk)
     try:
         upgrades = discover_upgrades(project_dir)
     except ConfigError as e:
@@ -252,6 +253,11 @@ def add_release_parsers(subparsers: argparse._SubParsersAction) -> None:
     create.add_argument(
         "--allow-unpushed", action="store_true", help="Allow pinning commits that are on no remote branch yet"
     )
+    create.add_argument(
+        "--allow-off-trunk",
+        action="store_true",
+        help="Allow pinning commits that are not on the component's default branch (e.g. an unmerged PR)",
+    )
     create.add_argument("--no-commit", action="store_true", help="Only write release.json; do not commit or tag")
     create.add_argument(
         "-y", "--yes", action="store_true", help="Do not ask (uses the suggested version if none given)"
@@ -269,10 +275,15 @@ def add_release_parsers(subparsers: argparse._SubParsersAction) -> None:
     check = sub.add_parser(
         "check",
         help="Validate release.json and the upgrade modules; fetch each component and check that its pin"
-        " exists on origin and contains the previous release's pin",
+        " exists on origin, is on its default branch and contains the previous release's pin",
     )
     check.add_argument(
         "--offline", action="store_true", help="Skip the git checks of the pins (no fetch, shape checks only)"
+    )
+    check.add_argument(
+        "--allow-off-trunk",
+        action="store_true",
+        help="Accept pins that are not on the component's default branch (e.g. an unmerged PR)",
     )
 
     p = subparsers.add_parser("upgrade", help="Upgrade this server from its installed version to the checkout's")

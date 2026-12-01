@@ -839,7 +839,10 @@ and vendored pins, shows what changed since the last `v*` tag, and after confirm
 commits `release.json` (plus anything under `upgrades/`) and tags `v<version>`. It
 refuses uncommitted changes (in a component, or in tracked files of this repo outside
 `release.json` / `upgrades/`), commits that are on no remote branch (`--allow-unpushed`),
-and a version not newer than the last tag. Write `upgrades/<version>.py` *before* running
+commits that are not on the component's default branch (`--allow-off-trunk`; a pushed
+PR branch is fetchable but unmerged — VISP 1.2.2–1.2.4 shipped an unmerged
+session-manager PR that way), and a version not newer than the last tag. `release check`
+makes the same pin checks. Write `upgrades/<version>.py` *before* running
 it, so the steps are part of the tagged commit (`release new x.y.z --steps` scaffolds one).
 The finer-grained `release new` / `pin` / `sync` / `check` remain for editing by hand.
 
