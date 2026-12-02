@@ -800,7 +800,7 @@ def run_install(
       5. Mount-directory scaffolding
       6. Container-writable permissions + Mongo + repository ownership/write check
       7. Tracker config (vc.js)
-      8. Dev certs + local IdP files (dev mode only)
+      8. Certs + local IdP files (dev mode, or any mode with local-idp enabled)
       8b. node_modules for dev source-mounted services (dev mode only)
       9. Service-specific .env files
       10. Quadlet installation
@@ -939,8 +939,9 @@ def run_install(
     sync_octra_redirect_vhost(project_dir, env_vars)
     print()
 
-    # --- Phase 8: dev certs + local IdP files (dev only) ---
-    if mode == "dev":
+    # --- Phase 8: certs + local IdP files (dev, or prod with local-idp) ---
+    local_idp_enabled = env_vars.get("LOCAL_IDP_ENABLED", "true").strip().lower() != "false"
+    if mode == "dev" or local_idp_enabled:
         from .certs import ensure_certs, setup_local_idp_files
 
         base_domain = env_vars.get("BASE_DOMAIN", "").strip()

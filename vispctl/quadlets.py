@@ -23,12 +23,39 @@ def _get_project_dir() -> Path:
     return get_config().project_dir
 
 
+# Domains that run the bundled SimpleSAMLphp IdP instead of a real federation.
+_SELF_HOSTED_DOMAINS = {"localhost", "visp.local"}
+
+
+def _shibboleth_tokens(env_vars: dict[str, str]) -> dict[str, str]:
+    """Tokens selecting the SP's IdP source: local IdP or SWAMID federation.
+
+    Self-hosted domains read the live-rendered local-idp metadata; everything
+    else keeps the swamid template + snapshot. The snapshot's validUntil
+    expired long ago, so SP init CRITs on boxes whose shibboleth2.xml still
+    points at it as the only provider — which is exactly why the local
+    variant exists and is wired here.
+    """
+    domain = env_vars.get("BASE_DOMAIN", "").strip().lower()
+    if domain in _SELF_HOSTED_DOMAINS:
+        return {
+            "@@SP_SHIB_DIR@@": "local-idp",
+            "@@SP_SHIB_METADATA@@": "mounts/apache/saml/local-idp/idp-metadata.xml:/etc/shibboleth/local-idp-metadata.xml",
+        }
+    return {
+        "@@SP_SHIB_DIR@@": "swamid",
+        "@@SP_SHIB_METADATA@@": "mounts/apache/saml/swamid/swamid-idp.xml:/etc/shibboleth/swamid-idp.xml",
+    }
+
+
 def render_quadlet_template(content: str) -> str:
     """Replace @@PLACEHOLDER@@ tokens in a quadlet file with live system values."""
     project_dir = _get_project_dir()
     content = content.replace("@@PROJECT_DIR@@", str(project_dir))
     content = content.replace("@@UID@@", str(os.getuid()))
     env_vars = load_env_file(project_dir / ".env")
+    for token, value in _shibboleth_tokens(env_vars).items():
+        content = content.replace(token, value)
     for key, value in env_vars.items():
         content = content.replace(f"@@{key}@@", value)
     return content

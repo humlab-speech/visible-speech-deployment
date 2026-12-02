@@ -13,6 +13,26 @@ def _svc(name: str) -> Service:
 # ── get_quadlet_drift ──────────────────────────────────────────────────────────
 
 
+def test_shibboleth_tokens_select_local_vs_swamid(tmp_path, monkeypatch):
+    """Self-hosted domains must load the live-rendered local IdP metadata;
+    federation domains keep the swamid snapshot (unchanged behaviour)."""
+    from vispctl import quadlets
+
+    def fake_env(domain):
+        return {"BASE_DOMAIN": domain}
+
+    local = quadlets._shibboleth_tokens(fake_env("visp.local"))
+    assert local["@@SP_SHIB_DIR@@"] == "local-idp"
+    assert "local-idp/idp-metadata.xml" in local["@@SP_SHIB_METADATA@@"]
+
+    fed = quadlets._shibboleth_tokens(fake_env("visp.humlab.umu.se"))
+    assert fed["@@SP_SHIB_DIR@@"] == "swamid"
+    assert "swamid/swamid-idp.xml" in fed["@@SP_SHIB_METADATA@@"]
+
+    demo = quadlets._shibboleth_tokens(fake_env("visp-demo.humlab.umu.se"))
+    assert demo["@@SP_SHIB_DIR@@"] == "swamid"  # untouched: keeps May DS fix config
+
+
 def test_no_drift_when_content_matches(tmp_path: Path) -> None:
     src = tmp_path / "quadlets" / "dev"
     dst = tmp_path / "systemd"

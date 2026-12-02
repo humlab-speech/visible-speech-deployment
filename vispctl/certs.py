@@ -251,7 +251,7 @@ def build_local_idp_metadata_xml(base_domain: str, cert_body: str) -> str:
 
 
 def setup_local_idp_files(project_dir: Path, env_vars: dict[str, str]) -> None:
-    """Render local IdP templates and metadata files for dev mode."""
+    """Render local IdP templates and metadata files (dev, or prod self-contained boxes)."""
     print(color("Setting up local IdP files...", Colors.CYAN))
 
     base_domain = env_vars.get("BASE_DOMAIN", "").strip()
