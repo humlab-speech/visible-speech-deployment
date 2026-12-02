@@ -138,11 +138,11 @@ def test_cmd_down_all_skips_dev_only_services_in_prod(monkeypatch):
 
     # local-idp is production-capable infrastructure (optional via
     # LOCAL_IDP_ENABLED, default on): with env {} it is enabled and a prod
-    # down must stop it. mongo-express remains dev-only and stays excluded.
+    # down must stop it. tratt-build is dev-only and stays excluded.
     assert "local-idp" in called["services"]
-    assert "mongo-express" not in called["services"]
+    assert "tratt-build" not in called["services"]
     for _, targets in called["ops"]:
-        assert "mongo-express" not in targets
+        assert "tratt-build" not in targets
         assert "session-manager" in targets
 
 
@@ -302,7 +302,7 @@ def test_resolve_services_reports_disabled_local_idp(monkeypatch):
         resolve_services("local-idp", get_config().project_dir)
 
 
-def test_get_runtime_services_includes_mongo_express_in_dev(monkeypatch):
+def test_get_runtime_services_includes_dev_only_tratt_build_in_dev(monkeypatch):
     import vispctl.env as env_mod
     import vispctl.quadlets as q_mod
 
@@ -313,10 +313,10 @@ def test_get_runtime_services_includes_mongo_express_in_dev(monkeypatch):
     from vispctl.service import get_runtime_services
 
     service_names = [service.name for service in get_runtime_services()]
-    assert "mongo-express" in service_names
+    assert "tratt-build" in service_names
 
 
-def test_get_runtime_services_excludes_mongo_express_in_prod(monkeypatch):
+def test_get_runtime_services_excludes_dev_only_services_in_prod(monkeypatch):
     import vispctl.env as env_mod
     import vispctl.quadlets as q_mod
 
@@ -327,4 +327,5 @@ def test_get_runtime_services_excludes_mongo_express_in_prod(monkeypatch):
     from vispctl.service import get_runtime_services
 
     service_names = [service.name for service in get_runtime_services()]
-    assert "mongo-express" not in service_names
+    assert "mongo-express" not in service_names  # retired entirely
+    assert "tratt-build" not in service_names

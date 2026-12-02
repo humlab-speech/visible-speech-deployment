@@ -26,7 +26,6 @@ DEFAULT_SERVICES: list[Service] = [
     Service("artic-net", "network", "artic-net.network"),
     # Then containers in dependency order
     Service("mongo", "container", "mongo.container"),
-    Service("mongo-express", "container", "mongo-express.container", dev_only=True),
     Service("matomo-db", "container", "matomo-db.container"),
     Service("matomo", "container", "matomo.container"),
     Service("whisperx", "container", "whisperx.container"),

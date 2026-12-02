@@ -633,7 +633,7 @@ def cleanup_dev_only_services(
     """
     Remove dev-only units AND their containers when installing in prod mode.
 
-    Dev-only services (e.g. mongo-express) have no quadlet in quadlets/prod/,
+    Dev-only services (e.g. tratt-build) have no quadlet in quadlets/prod/,
     so a dev → prod mode switch would leave previously installed units (and
     autostart drop-ins) behind unless removed here. Removing only the unit
     file was not enough: the container kept running unmanaged, invisible to

@@ -312,8 +312,8 @@ class BackupManager:
 
     # Services that write to the databases covered by a full mongodump/
     # mongorestore (no --db filter): session-manager + apache + annotation-server
-    # share the 'visp' DB, wsrng-server writes 'wsrng', mongo-express (dev) is a
-    # full admin UI. mongo-express is dev-only — absent on prod, so the check
+    # share the 'visp' DB, wsrng-server writes 'wsrng'. The retired mongo-express
+    # dev UI is kept in the guard so old boxes are still waited on.
     # is a no-op there.
     _MONGO_WRITERS = ("session-manager", "apache", "annotation-server", "wsrng-server", "mongo-express")
 

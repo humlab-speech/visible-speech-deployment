@@ -87,7 +87,6 @@ no Apache rebuild needed for changes). Overview:
 | `tratt.BASE_DOMAIN` | `tratt.vhost.conf` | `tratt/` + `annotation-server:17890` (`/annotation-ws`, `/file`) | TRATT transcription tool (formerly OCTRA; subdomain prefix from `TRATT_SUBDOMAIN` in `.env`) |
 | `recorder.BASE_DOMAIN` | `recorder.vhost.conf` | `wsr-client:80` + `wsr-server:9010` | Web Speech Recorder (WSR-NG) |
 | `matomo.BASE_DOMAIN` | `matomo.vhost.conf` | `matomo/` | Matomo analytics UI |
-| `mongo.BASE_DOMAIN` | `mongo.vhost.conf` | `mongo-express:8081` | Mongo Express DB admin (dev only) |
 
 Subdomains with Matomo tracker injection: `BASE_DOMAIN`, `artic.*`, `tratt.*`, `recorder.*`.
 `app.*` intentionally has no tracker (serves only iframe content, never a standalone page).
