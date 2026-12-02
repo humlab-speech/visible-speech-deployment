@@ -21,7 +21,8 @@ RUN ln -s /usr/lib/x86_64-linux-gnu/libv8.so ./ && \
 RUN rm /etc/localtime && \
     ln -s /usr/share/zoneinfo/Europe/Stockholm /etc/localtime && \
     apt update && apt upgrade -y && \
-    apt install -y ffmpeg zlib1g-dev nano npm curl nodejs libnode-dev r-cran-v8 \
+    apt install -y --no-install-recommends \
+                   ffmpeg zlib1g-dev nano npm curl nodejs libnode-dev r-cran-v8 \
                    libavfilter-dev cmake socat rsync build-essential gfortran \
                    libxml2-dev libfontconfig1-dev libharfbuzz-dev libfribidi-dev \
                    libfreetype6-dev libpng-dev libtiff5-dev libjpeg-dev \
