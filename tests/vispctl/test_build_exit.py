@@ -29,7 +29,7 @@ def _fake_bm(result):
         def prepare_build_context(self, svc_name, config):
             return True
 
-        def run_builds(self, ordered, no_cache=False, pull=False, build_config=None):
+        def run_builds(self, ordered, no_cache=False, pull=False, build_config=None, jobs=1):
             return result
 
     return FakeBM

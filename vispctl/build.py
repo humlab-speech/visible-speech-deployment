@@ -64,92 +64,138 @@ class BuildManager:
         self.build_configs = build_configs or {}
         self.node_configs = node_configs or {}
 
+    def _service_deps(self, name: str) -> list[str]:
+        """Direct build dependencies of a service (image or node artifact)."""
+        deps: list[str] = []
+        cfg = self.build_configs.get(name) or self.node_configs.get(name) or {}
+        if cfg.get("depends_on"):
+            deps.append(cfg["depends_on"])
+        if cfg.get("prepare_context"):
+            deps.append(cfg["prepare_context"])
+        return deps
+
     def run_builds(
         self,
         ordered: list[str],
         no_cache: bool = False,
         pull: bool = False,
         build_config: str | None = None,
+        jobs: int = 1,
     ) -> dict[str, list[str]]:
-        """Execute the build loop for an ordered list of services.
+        """Execute the build loop, optionally with parallel waves by the dep DAG.
 
-        Returns a dict with keys "success", "failed", "skipped" containing
-        service name lists.
+        jobs <= 1 keeps the historical sequential behaviour (live streaming
+        output). With jobs > 1, independent services build concurrently; each
+        service's build output is captured and printed as one block when it
+        finishes, so concurrent logs never interleave. Cold builds are dominated
+        by network waits (base pulls, npm/pip downloads) that parallelise
+        almost perfectly; the wall time approaches the slowest single service.
         """
+        results: dict[str, list[str]] = {"success": [], "failed": [], "skipped": []}
+        if jobs <= 1:
+            for svc_name in ordered:
+                outcome, block = self._build_one(svc_name, no_cache, pull, build_config, set(results["success"]))
+                print(block, end="" if block.endswith("\n") else "\n")
+                results[outcome].append(svc_name)
+            return results
+
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        remaining = list(ordered)
+        done: set[str] = set()
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            while remaining:
+                ready = []
+                for n in remaining:
+                    deps = self._service_deps(n)
+                    if not all(d in done for d in deps):
+                        continue
+                    if any(d in results["failed"] or d in results["skipped"] for d in deps):
+                        results["skipped"].append(n)
+                        done.add(n)
+                        print(color(f"=== {n}: skipped (dependency failed or skipped) ===", Colors.YELLOW))
+                        continue
+                    ready.append(n)
+                for n in ready:
+                    remaining.remove(n)
+                if not ready:
+                    if remaining:
+                        raise BuildError("build dependency cycle detected, cannot parallelise")
+                    continue
+                futures = {pool.submit(self._build_one, n, no_cache, pull, build_config, set(results["success"])): n for n in ready}
+                for fut in as_completed(futures):
+                    name = futures[fut]
+                    outcome, block = fut.result()
+                    results[outcome].append(name)
+                    done.add(name)
+                    print(color(f"=== {name}: {outcome} ===", Colors.CYAN))
+                    print(block, end="" if block.endswith("\n") else "\n")
+        return results
+
+    def _build_one(self, svc_name: str, no_cache: bool, pull: bool, build_config: str | None, built_ok: set[str]) -> tuple[str, str]:
+        """Build exactly one service, capturing its report. Returns (outcome, text)."""
+        import io
+        import sys
+        from contextlib import redirect_stdout
+
         from .permissions import PermissionsManager
 
-        results: dict[str, list[str]] = {"success": [], "failed": [], "skipped": []}
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self._build_one_inner(svc_name, no_cache, pull, build_config, PermissionsManager, built_ok)
+        outcome = getattr(self, "_last_outcome", "failed")
+        return outcome, buf.getvalue()
+
+    def _build_one_inner(self, svc_name, no_cache, pull, build_config, PermissionsManager, built_ok: set[str]) -> None:
         node_names = set(self.node_configs.keys())
+        self._last_outcome = "failed"
+        if svc_name in node_names:
+            cfg = self.node_configs[svc_name]
+            print(color(f"Building {svc_name} (node)...", Colors.BLUE))
+            print(f"  Source: {cfg['source']}")
+            print(f"  Output: {cfg['output']}")
+            success = self.build_node_project(svc_name, cfg, no_cache, build_config)
+            if success:
+                self._last_outcome = "success"
+                output_path = Path(cfg.get("output"))
+                if output_path.exists():
+                    print(color(f"  Fixing permissions on {output_path}...", Colors.YELLOW))
+                    pm = PermissionsManager(self.runner)
+                    pm.apply_fix([output_path], recursive=True, host_owner=True)
+                    print(color("  ✓ Permissions fixed", Colors.GREEN))
+            return
 
-        for svc_name in ordered:
-            if svc_name in node_names:
-                # ── Node.js build (containerized) ──────────────────────────
-                cfg = self.node_configs[svc_name]
-                print(color(f"Building {svc_name} (node)...", Colors.BLUE))
-                print(f"  Source: {cfg['source']}")
-                print(f"  Output: {cfg['output']}")
+        cfg = self.build_configs[svc_name]
+        description = cfg.get("description", "")
+        target = cfg.get("target")
+        print(color(f"Building {svc_name}...", Colors.BLUE))
+        print(f"  Image: localhost/{cfg['image']}:latest")
+        print(f"  Context: {cfg['context']}")
+        if description:
+            print(f"  Description: {description}")
+        if target:
+            print(f"  Target: {target}")
 
-                success = self.build_node_project(svc_name, cfg, no_cache, build_config)
-                if success:
-                    results["success"].append(svc_name)
-                    output_path = Path(cfg.get("output"))
-                    if output_path.exists():
-                        print(color(f"  Fixing permissions on {output_path}...", Colors.YELLOW))
-                        pm = PermissionsManager(self.runner)
-                        pm.apply_fix([output_path], recursive=True, host_owner=True)
-                        print(color("  ✓ Permissions fixed", Colors.GREEN))
-                else:
-                    results["failed"].append(svc_name)
-            else:
-                # ── Container image build ──────────────────────────────────
-                cfg = self.build_configs[svc_name]
-                description = cfg.get("description", "")
-                target = cfg.get("target")
+        depends_on = cfg.get("depends_on")
+        if depends_on and depends_on not in built_ok:
+            dep = self.build_configs.get(depends_on)
+            if dep is None:
+                kind = "node project, no image" if depends_on in node_names else "unknown dependency"
+                print(color(f"  ✗ Requires {depends_on} ({kind}) — not built in this run", Colors.RED))
+                self._last_outcome = "skipped"
+                return
+            rc, _, _ = self.runner.run_quiet(["podman", "image", "exists", f"{dep['image']}:latest"])
+            if rc != 0:
+                print(color(f"  ✗ Requires {depends_on} image — not built and not present", Colors.RED))
+                self._last_outcome = "skipped"
+                return
 
-                print(color(f"Building {svc_name}...", Colors.BLUE))
-                print(f"  Image: localhost/{cfg['image']}:latest")
-                print(f"  Context: {cfg['context']}")
-                if description:
-                    print(f"  Description: {description}")
-                if target:
-                    print(f"  Target: {target}")
+        if cfg.get("prepare_context"):
+            if not self.prepare_build_context(svc_name, cfg):
+                self._last_outcome = "failed"
+                return
 
-                depends_on = cfg.get("depends_on")
-                if depends_on and depends_on not in results["success"]:
-                    dep = self.build_configs.get(depends_on)
-                    if dep is None:
-                        # A node project (webclient, container-agent) produces a build
-                        # artefact, not an image: there is nothing in local storage to
-                        # look for, so it counts as satisfied only if it was built in
-                        # this run. A dependency name matching nothing is treated the
-                        # same way — skipping is recoverable, a crash mid-build is not.
-                        kind = "node project, no image" if depends_on in node_names else "unknown dependency"
-                        print(color(f"  ✗ Requires {depends_on} ({kind}) — not built in this run", Colors.RED))
-                        results["skipped"].append(svc_name)
-                        print()
-                        continue
-                    rc, _, _ = self.runner.run_quiet(["podman", "image", "exists", f"{dep['image']}:latest"])
-                    if rc != 0:
-                        print(color(f"  ✗ Requires {depends_on} image — not built and not present", Colors.RED))
-                        results["skipped"].append(svc_name)
-                        print()
-                        continue
-
-                if cfg.get("prepare_context"):
-                    if not self.prepare_build_context(svc_name, cfg):
-                        results["failed"].append(svc_name)
-                        print()
-                        continue
-
-                ok = self.build_image(svc_name, cfg, no_cache=no_cache, pull=pull)
-                if ok:
-                    results["success"].append(svc_name)
-                else:
-                    results["failed"].append(svc_name)
-
-            print()
-
-        return results
+        self._last_outcome = "success" if self.build_image(svc_name, cfg, no_cache=no_cache, pull=pull) else "failed"
 
     def check_version_drift(self, ordered: list, mode: str) -> tuple[list[str], bool]:
         """Check for version drift between repo state and locked versions.
@@ -912,7 +958,12 @@ def cmd_build(
 
     refresh_base_images(runner, build_configs, ordered, no_pull=getattr(args, "no_pull", False))
 
-    results = bm.run_builds(ordered, no_cache=no_cache, pull=pull, build_config=build_config)
+    import os as _os
+    jobs = int(getattr(args, "jobs", None) or _os.environ.get("VISP_BUILD_JOBS", "4"))
+    if jobs > 1:
+        print(color(f"Building up to {jobs} services in parallel (VISP_BUILD_JOBS to change)", Colors.CYAN))
+        print()
+    results = bm.run_builds(ordered, no_cache=no_cache, pull=pull, build_config=build_config, jobs=jobs)
 
     print(color("=== Build Summary ===", Colors.CYAN))
     if results["success"]:

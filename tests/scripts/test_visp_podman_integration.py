@@ -15,7 +15,7 @@ def test_cmd_build_delegates_to_buildmanager(monkeypatch):
         def check_version_drift(self, ordered, mode):
             return [], False
 
-        def run_builds(self, ordered, no_cache=False, pull=False, build_config=None):
+        def run_builds(self, ordered, no_cache=False, pull=False, build_config=None, jobs=1):
             node_names = set(self.node_configs.keys())
             for svc_name in ordered:
                 if svc_name in node_names:

@@ -1021,6 +1021,7 @@ Examples:
 
     # build
     p_build = subparsers.add_parser("build", aliases=["b"], help="Build container images")
+    p_build.add_argument("--jobs", "-j", type=int, default=None, help="parallel service builds (default 4, env VISP_BUILD_JOBS; 1 = sequential streaming)")
     p_build.set_defaults(func=cmd_build)
     p_build.add_argument(
         "--no-pull",
