@@ -1,4 +1,11 @@
-# Exclude large/unnecessary directories to reduce build context
+# Build context of the `apache` image is the repo root (see BUILD_CONFIGS in
+# vispctl/build.py); its Dockerfile reads one path from the context:
+# external/webclient/. Everything excluded below is either another component's
+# repository — each of those builds from its own context — or an artefact the
+# image build regenerates. The last group matters for cache, not size: leaving
+# the webclient node build's dist/ in the context would key the `COPY
+# ./external/webclient/` layer on the previous build's output, which makes
+# every `build apache` rebuild npm install + composer + ng build from scratch.
 .git
 .github
 mounts
@@ -8,13 +15,21 @@ node_modules
 __pycache__
 *.log
 
-# Exclude other service directories (not needed for artic build)
-webclient
-webapi
-session-manager
-wsrng-server
-annotation-server
-container-agent
+# Other components: built from external/<repo> as their own context.
+external/*/.git
+external/annotation-server
+external/artic
+external/container-agent
+external/session-manager
+external/TRATT
+external/WhisperVault
+external/wsrng-server
 
-# Keep artic and docker/artic (needed for build)
-# These are implicitly included by not being listed above
+# webclient: the node build output and installed deps. Copying dist/ in keys
+# the layer on the *previous* build, so every webclient rebuild cost a full
+# in-image npm install + ng build again. vendor/ stays: the in-image composer
+# step is a no-op when it is present, and re-fetching it would add a network
+# dependency to every cold apache build.
+external/webclient/dist
+external/webclient/node_modules
+external/webclient/.angular
