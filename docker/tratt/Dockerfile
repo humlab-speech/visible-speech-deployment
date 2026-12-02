@@ -32,7 +32,13 @@ RUN apt-get update && \
 # unlisted peers against the live registry.
 COPY package.json package-lock.json ./
 COPY scripts/generate-build-info.mjs scripts/
-RUN npm ci --legacy-peer-deps
+# --mount=type=cache keeps the npm download cache out of the layer, so a build
+# whose layer cache was pruned still reuses already-downloaded tarballs instead
+# of refetching 1000+ packages. The cache lives in /var/tmp/buildah-cache-<uid>
+# (~380 MB here); reclaim it with `rm -rf` on that directory, never with
+# `podman builder prune -a` — measured on podman 5.7 rootless, that also deletes
+# the tagged images the cached layers belong to.
+RUN --mount=type=cache,target=/root/.npm npm ci --legacy-peer-deps --no-audit --no-fund
 
 COPY . .
 
