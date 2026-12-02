@@ -90,7 +90,7 @@ WORKDIR /webclient
 # Copy local webclient source (single source of truth from external/)
 COPY ./external/webclient/ /webclient/
 
-RUN npm install --legacy-peer-deps
+RUN npm install --legacy-peer-deps --no-audit --no-fund
 
 # Composer dependencies (for PHP api.php bundled in webclient)
 RUN composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction
@@ -138,7 +138,7 @@ WORKDIR /webclient
 # Copy local webclient source (same as prod, but will be overlaid by bind-mount in dev)
 COPY ./external/webclient/ /webclient/
 
-RUN npm install --legacy-peer-deps
+RUN npm install --legacy-peer-deps --no-audit --no-fund
 RUN composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction
 
 WORKDIR /var/www/html
