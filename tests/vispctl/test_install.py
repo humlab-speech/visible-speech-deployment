@@ -948,3 +948,52 @@ def test_next_steps_dev_lists_missing_node_modules(next_steps_tree, monkeypatch,
     (project_dir / "external/session-manager/node_modules").mkdir()
     print_next_steps(project_dir, systemd_dir, runner, "dev", services, {})
     assert "npm session-manager" not in capsys.readouterr().out
+
+
+# ── Shibboleth source assert (0016: refuse to write units with unusable SP config) ──
+
+
+def _shib_install(tmp_path, source_state):
+    """install_quadlets with one apache unit mounting a shibboleth2.xml under tmp."""
+    import pytest
+
+    from vispctl.install import install_quadlets
+    from vispctl.service import Service
+
+    project = tmp_path / "proj"
+    qdir = tmp_path / "quadlets"
+    sdir = tmp_path / "systemd"
+    sdir.mkdir()
+    qdir.mkdir()
+    host = project / "mounts" / "apache" / "saml" / "local-idp"
+    host.mkdir(parents=True)
+    target = host / "shibboleth2.xml"
+    if source_state == "missing":
+        pass
+    elif source_state == "empty":
+        target.touch()
+    else:
+        target.write_text("<SPConfig/>")
+    (qdir / "apache.container").write_text(
+        f"Volume={host / 'shibboleth2.xml'}:/etc/shibboleth/shibboleth2.xml:Z\n"
+        f"Volume={host}/attrmap.txt:/etc/shibboleth/attrmap.txt:Z\n"  # not a checked dest
+    )
+    svc = Service("apache", "container", "apache.container")
+    installed, skipped, errors = install_quadlets(qdir, sdir, [svc], lambda c: c, force=True)
+    wrote_unit = (sdir / "apache.container").exists()
+    return installed, errors, wrote_unit
+
+
+def test_install_quadlets_refuses_missing_shib_config(tmp_path):
+    installed, errors, wrote = _shib_install(tmp_path, "missing")
+    assert errors == ["apache.container"] and installed == [] and not wrote
+
+
+def test_install_quadlets_refuses_empty_shib_config(tmp_path):
+    installed, errors, wrote = _shib_install(tmp_path, "empty")
+    assert errors == ["apache.container"] and installed == [] and not wrote
+
+
+def test_install_quadlets_accepts_real_shib_config(tmp_path):
+    installed, errors, wrote = _shib_install(tmp_path, "ok")
+    assert installed == ["apache.container"] and errors == [] and wrote

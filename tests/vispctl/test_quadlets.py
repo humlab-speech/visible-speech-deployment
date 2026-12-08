@@ -13,24 +13,50 @@ def _svc(name: str) -> Service:
 # ── get_quadlet_drift ──────────────────────────────────────────────────────────
 
 
-def test_shibboleth_tokens_select_local_vs_swamid(tmp_path, monkeypatch):
-    """Self-hosted domains must load the live-rendered local IdP metadata;
-    federation domains keep the swamid snapshot (unchanged behaviour)."""
+def _prod_volume(env):
+    """Render the real prod template's shibboleth2 Volume line with *env*."""
     from vispctl import quadlets
 
-    def fake_env(domain):
-        return {"BASE_DOMAIN": domain}
+    template = (Path(__file__).parents[2] / "quadlets" / "prod" / "apache.container").read_text()
+    line = next(l for l in template.splitlines() if "/etc/shibboleth/shibboleth2.xml" in l)
+    for token, value in quadlets._shibboleth_tokens(env).items():
+        line = line.replace(token, value)
+    for key, value in env.items():
+        line = line.replace(f"@@{key}@@", value)
+    return line
 
-    local = quadlets._shibboleth_tokens(fake_env("visp.local"))
-    assert local["@@SP_SHIB_DIR@@"] == "local-idp"
-    assert "local-idp/idp-metadata.xml" in local["@@SP_SHIB_METADATA@@"]
 
-    fed = quadlets._shibboleth_tokens(fake_env("visp.humlab.umu.se"))
-    assert fed["@@SP_SHIB_DIR@@"] == "swamid"
-    assert "swamid/swamid-idp.xml" in fed["@@SP_SHIB_METADATA@@"]
+def test_shibboleth_volume_line_per_domain():
+    """Self-hosted loads the rendered local IdP config; federation keeps the
+    PRE-0008 per-domain path byte-identically (0008 regressed this by
+    flattening swamid/<domain>/ away — the file existed on no box)."""
+    line = _prod_volume({"BASE_DOMAIN": "visp.local"})
+    assert "/mounts/apache/saml/local-idp/shibboleth2.xml:" in line
 
-    demo = quadlets._shibboleth_tokens(fake_env("visp-demo.humlab.umu.se"))
-    assert demo["@@SP_SHIB_DIR@@"] == "swamid"  # untouched: keeps May DS fix config
+    line = _prod_volume({"BASE_DOMAIN": "visp.humlab.umu.se"})
+    assert "/mounts/apache/saml/swamid/visp.humlab.umu.se/shibboleth2.xml:" in line
+
+    line = _prod_volume({"BASE_DOMAIN": "visp-demo.humlab.umu.se"})
+    assert "/mounts/apache/saml/swamid/visp-demo.humlab.umu.se/shibboleth2.xml:" in line
+
+
+def test_selfhosted_domain_with_idp_disabled_is_config_error():
+    from vispctl import quadlets
+    from vispctl.exceptions import ConfigError
+
+    import pytest
+
+    with pytest.raises(ConfigError, match="federation BASE_DOMAIN"):
+        quadlets._shibboleth_tokens({"BASE_DOMAIN": "visp.local", "LOCAL_IDP_ENABLED": "false"})
+
+
+def test_local_idp_predicate_single_spelling():
+    from vispctl.quadlets import local_idp_enabled
+
+    assert local_idp_enabled({}) is True
+    assert local_idp_enabled({"LOCAL_IDP_ENABLED": "true"}) is True
+    for off in ("false", "False", "0", "no", "off"):
+        assert local_idp_enabled({"LOCAL_IDP_ENABLED": off}) is False, off
 
 
 def test_no_drift_when_content_matches(tmp_path: Path) -> None:

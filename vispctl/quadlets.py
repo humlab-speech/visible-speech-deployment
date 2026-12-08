@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .config import get_config
 from .env import load_env_file
+from .exceptions import ConfigError
 from .runner import Colors, color
 from .service import Service
 
@@ -27,23 +28,36 @@ def _get_project_dir() -> Path:
 _SELF_HOSTED_DOMAINS = {"localhost", "visp.local"}
 
 
+def local_idp_enabled(env_vars: dict[str, str]) -> bool:
+    """Single predicate for the bundled IdP: one spelling, one truth rule."""
+    from .runner import parse_env_bool
+
+    return parse_env_bool(env_vars.get("LOCAL_IDP_ENABLED"), default=True)
+
+
 def _shibboleth_tokens(env_vars: dict[str, str]) -> dict[str, str]:
     """Tokens selecting the SP's IdP source: local IdP or SWAMID federation.
 
-    Self-hosted domains read the live-rendered local-idp metadata; everything
-    else keeps the swamid template + snapshot. The snapshot's validUntil
-    expired long ago, so SP init CRITs on boxes whose shibboleth2.xml still
-    points at it as the only provider — which is exactly why the local
-    variant exists and is wired here.
+    Self-hosted domains read the live-rendered local-idp metadata and refuse
+    to run without it (LOCAL_IDP_ENABLED=false contradicts a .local domain —
+    a federation SP needs a federation BASE_DOMAIN). Federation domains keep
+    the pre-0008 per-domain layout byte-identically: the SP config lives at
+    saml/swamid/<domain>/shibboleth2.xml on disk; flattening it to
+    saml/swamid/ mounted a file nothing ever writes.
     """
     domain = env_vars.get("BASE_DOMAIN", "").strip().lower()
     if domain in _SELF_HOSTED_DOMAINS:
+        if not local_idp_enabled(env_vars):
+            raise ConfigError(
+                f"BASE_DOMAIN={domain} runs the bundled IdP; LOCAL_IDP_ENABLED=false leaves the SP "
+                "without metadata. Set LOCAL_IDP_ENABLED=true or use a federation BASE_DOMAIN."
+            )
         return {
             "@@SP_SHIB_DIR@@": "local-idp",
             "@@SP_SHIB_METADATA@@": "mounts/apache/saml/local-idp/idp-metadata.xml:/etc/shibboleth/local-idp-metadata.xml",
         }
     return {
-        "@@SP_SHIB_DIR@@": "swamid",
+        "@@SP_SHIB_DIR@@": f"swamid/{domain}",
         "@@SP_SHIB_METADATA@@": "mounts/apache/saml/swamid/swamid-idp.xml:/etc/shibboleth/swamid-idp.xml",
     }
 

@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
+from vispctl.exceptions import ConfigError
 from vispctl.runner import Colors, color
 from vispctl.service import Service
 from vispctl.service_manager import remove_autostart_dropin
@@ -556,6 +557,37 @@ def sync_octra_redirect_vhost(project_dir: Path, env_vars: dict[str, str]) -> No
             print(color(f"  ✓ Removed octra.* redirect vhost ({vdir}) — TRATT_SUBDOMAIN=octra", Colors.DIM))
 
 
+def _assert_shibboleth_sources(rendered: str, svc_name: str) -> None:
+    """Refuse to write a unit whose Shibboleth SP config sources are absent or empty.
+
+    Phase 5 scaffolds missing dotted Volume sources as 0-byte files, so the
+    failure that reaches an admin is shibd or Apache dying on empty config —
+    for the SP files this deployment is responsible for, fail here instead
+    and name the paths (0008's federation path regression is the motivating
+    case: saml/swamid/shibboleth2.xml existed on no box).
+    """
+    import re
+
+    bad: list[str] = []
+    for line in rendered.splitlines():
+        if not line.startswith("Volume="):
+            continue
+        fields = line[7:].split(":")
+        host, dest = fields[0], fields[1] if len(fields) > 1 else ""
+        if "/etc/shibboleth/" not in dest:
+            continue
+        if not re.search(r"(shibboleth2\.xml|metadata[^:]*\.xml)$", dest):
+            continue
+        source = Path(host)
+        if not source.is_file() or source.stat().st_size == 0:
+            bad.append(f"{source} ({'missing' if not source.exists() else 'empty'})")
+    if bad:
+        raise ConfigError(
+            f"{svc_name}: Shibboleth SP config sources unusable: " + ", ".join(bad)
+            + " — run ./visp.py install --force (Phase 8 renders them) and check LOCAL_IDP_ENABLED/BASE_DOMAIN"
+        )
+
+
 def install_quadlets(
     quadlets_dir: Path,
     systemd_dir: Path,
@@ -596,6 +628,7 @@ def install_quadlets(
         try:
             content = source.read_text()
             rendered = render_fn(content)
+            _assert_shibboleth_sources(rendered, svc.name)
             target.write_text(rendered)
             print(color(f"  ✓ {svc.file}: installed", Colors.GREEN))
             installed.append(svc.file)
@@ -940,8 +973,9 @@ def run_install(
     print()
 
     # --- Phase 8: certs + local IdP files (dev, or prod with local-idp) ---
-    local_idp_enabled = env_vars.get("LOCAL_IDP_ENABLED", "true").strip().lower() != "false"
-    if mode == "dev" or local_idp_enabled:
+    from .quadlets import local_idp_enabled as _idp_on
+
+    if mode == "dev" or _idp_on(env_vars):
         from .certs import ensure_certs, setup_local_idp_files
 
         base_domain = env_vars.get("BASE_DOMAIN", "").strip()

@@ -10,6 +10,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from .exceptions import ConfigError
 from .runner import Colors, color
 
 
@@ -183,7 +184,7 @@ def render_local_idp_file(
 ) -> bool:
     """Render a local IdP template file with BASE_DOMAIN and optional substitutions."""
     if not template_path.exists():
-        print(color(f"  ⚠ Missing template: {template_path}", Colors.YELLOW))
+        raise ConfigError(f"local IdP template missing: {template_path}")
         return False
 
     rendered = template_path.read_text().replace("{{BASE_DOMAIN}}", base_domain)
@@ -262,7 +263,7 @@ def setup_local_idp_files(project_dir: Path, env_vars: dict[str, str]) -> None:
     sp_cert = project_dir / "certs/sp-cert/cert.pem"
     sp_cert_body = read_pem_certificate_body(sp_cert)
     if not sp_cert_body:
-        print(color("  ⚠ Could not parse SP certificate body from certs/sp-cert/cert.pem", Colors.YELLOW))
+        raise ConfigError("could not parse SP certificate body from certs/sp-cert/cert.pem")
         print(color("    Run ./visp.py install in dev mode to (re)generate certificates.", Colors.YELLOW))
         return
 
@@ -297,12 +298,12 @@ def setup_local_idp_files(project_dir: Path, env_vars: dict[str, str]) -> None:
     idp_cert = project_dir / "certs/ssp-idp-cert/cert.pem"
     metadata_output = project_dir / "mounts/apache/saml/local-idp/idp-metadata.xml"
     if not idp_cert.exists():
-        print(color("  ⚠ certs/ssp-idp-cert/cert.pem not found — run ./visp.py install to generate it", Colors.YELLOW))
+        raise ConfigError("certs/ssp-idp-cert/cert.pem not found — run ./visp.py install to generate it")
         return
 
     cert_body = read_pem_certificate_body(idp_cert)
     if not cert_body:
-        print(color("  ⚠ Could not parse IdP certificate body from certs/ssp-idp-cert/cert.pem", Colors.YELLOW))
+        raise ConfigError("could not parse IdP certificate body from certs/ssp-idp-cert/cert.pem")
         return
 
     metadata_output.parent.mkdir(parents=True, exist_ok=True)
