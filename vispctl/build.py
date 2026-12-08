@@ -326,6 +326,19 @@ class BuildManager:
         site_config = _site_build_config(get_config().project_dir) if site_arg else None
         if site_config:
             build_args[site_arg] = validate_build_config(site_config)
+        for arg, ledger_key in (config.get("base_image_build_args") or {}).items():
+            images = json.loads((get_config().project_dir / "release.json").read_text()).get("images", {})
+            ref = images.get(ledger_key)
+            if not ref:
+                raise BuildError(f"release.json has no images.{ledger_key} required by {svc_name}'s base_image_build_args")
+            dockerfile_path = Path(context) / dockerfile
+            text = dockerfile_path.read_text(errors="replace") if dockerfile_path.is_file() else ""
+            if f"ARG {arg}" not in text:
+                raise BuildError(
+                    f"{dockerfile_path} no longer declares ARG {arg}; refusing to build {svc_name} silently "
+                    f"on the Dockerfile default instead of release.json images.{ledger_key}={ref}"
+                )
+            build_args[arg] = ref
         for key, value in build_args.items():
             cmd.extend(["--build-arg", f"{key}={value}"])
 
@@ -664,6 +677,11 @@ BUILD_CONFIGS: dict[str, dict] = {
         "context": "./external/session-manager",
         "dockerfile": "Dockerfile",
         "image": "visp-session-manager",
+        # Inject our Node base (release.json images.tratt-build) instead of
+        # eating upstream's stale ARG default. Remove this mapping when
+        # upstream's Dockerfile ARG default catches up (PR pending): build.py
+        # then hard-errors if upstream ever renames the ARG away.
+        "base_image_build_args": {"NODE_IMAGE": "tratt-build"},
     },
     "artic": {
         "context": "./external/artic",

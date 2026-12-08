@@ -161,6 +161,26 @@ def scan_third_party_images(project_dir: Path, mode: str) -> Dict[str, List[str]
     return images
 
 
+_ARG_DEF_RE = re.compile(r"^ARG\s+([A-Za-z_][A-Za-z0-9_]*)=(\S+)")
+_ARG_REF_RE = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}(.*)$")
+
+
+def _base_arg_overrides(base_dir: Path, build_configs: Dict[str, Dict[str, Any]]) -> Dict[Path, Dict[str, str]]:
+    """dockerfile path -> {ARG name: release.json images value} for base_image_build_args."""
+    try:
+        ledger = json.loads((base_dir / "release.json").read_text()).get("images", {})
+    except (OSError, ValueError):
+        ledger = {}
+    out: Dict[Path, Dict[str, str]] = {}
+    for cfg in (build_configs or {}).values():
+        mapping = cfg.get("base_image_build_args") or {}
+        if not mapping:
+            continue
+        path = (base_dir / cfg["context"] / cfg.get("dockerfile", "Dockerfile")).resolve()
+        out[path] = {arg: ledger[key] for arg, key in mapping.items() if ledger.get(key)}
+    return out
+
+
 @dataclass
 class ThirdPartyImage:
     """Local and registry state of one pinned third-party image."""
@@ -427,13 +447,19 @@ class ImageManager:
 
         # Parse base images from FROM statements
         base_images = defaultdict(list)
+        overrides = _base_arg_overrides(base_dir, self.build_configs)
 
         for dockerfile in sorted(dockerfiles):
             try:
+                arg_defaults: Dict[str, str] = {}
                 with open(dockerfile, "r") as f:
                     relative_path = dockerfile.relative_to(base_dir)
                     for line in f:
                         line = line.strip()
+                        m_arg = _ARG_DEF_RE.match(line)
+                        if m_arg:
+                            arg_defaults.setdefault(m_arg.group(1), m_arg.group(2))
+                            continue
                         if line.startswith("FROM"):
                             # Skip multi-stage internal references
                             if " AS " in line and not line.split()[1].startswith(
@@ -448,6 +474,16 @@ class ImageManager:
                             if len(parts) >= 2:
                                 image = parts[1]
                                 stage = parts[3] if len(parts) >= 4 and parts[2].upper() == "AS" else None
+
+                                if "${" in image:
+                                    m_ref = _ARG_REF_RE.match(image)
+                                    resolved = None
+                                    if m_ref:
+                                        var, rest = m_ref.groups()
+                                        resolved = overrides.get(dockerfile.resolve(), {}).get(var) or arg_defaults.get(var)
+                                    if not resolved:
+                                        continue  # ARG-parameterised base we cannot resolve; probing it 404s
+                                    image = resolved + rest
 
                                 # Skip internal stage references
                                 if image in [
