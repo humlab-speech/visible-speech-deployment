@@ -6,7 +6,10 @@ Requires=mongo.service
 [Container]
 ContainerName=annotation-server
 Image=localhost/visp-annotation-server:latest
-Exec=npm start
+# node directly, not 'npm start': npm as PID 1 exits at once on SIGTERM, which kills
+# node before it can close its websockets with 1012 (Service Restart) - clients then
+# see an abnormal drop instead of a restart they can reconnect from. Also saves npm's RSS.
+Exec=node src/main.js
 Network=visp-net.network
 # Not published on the host: Apache reaches it as annotation-server:17890 on visp-net.
 EnvironmentFile=@@PROJECT_DIR@@/mounts/annotation-server/.env
@@ -40,7 +43,7 @@ DropCapability=ALL
 NoNewPrivileges=true
 
 # Resource limits
-PodmanArgs=--memory=256m --cpus=0.5 --pids-limit=100
+PodmanArgs=--memory=512m --cpus=0.5 --pids-limit=100
 
 [Service]
 Restart=always

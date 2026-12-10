@@ -128,6 +128,15 @@ Subdomains with Matomo tracker injection: `BASE_DOMAIN`, `artic.*`, `tratt.*`, `
     with no await in between), `level` (only that unlinked SEGMENT level may change), and
     `expectedUser` (refused if someone else is now signed in); `WHOAMI` returns the
     username. TRATT sends all of them and keeps its unsaved drafts per user.
+  - **Keepalive:** pings every client every 25 s (`src/heartbeat.js`), so proxies and
+    load balancers never see the websocket idle (Artic sends nothing while a user
+    annotates), and terminates clients that stopped answering. On SIGTERM it closes
+    clients with 1012 (Service Restart), so the quadlets run node (prod) or nodemon
+    (dev) directly — `npm` as PID 1 exits at once and node never gets the signal.
+  - **Artic survives a lost connection:** it reconnects with backoff, shows a banner,
+    and never resets on a drop, error reply or timeout; unsaved annotation changes are
+    also kept in the browser's localStorage per server/project/user/bundle and offered
+    for restore when the bundle is opened again (`src/core/services/draft.service.ts`).
   - **TRATT launch:** the webclient's *Launch Tratt* dialog asks for an annotation level
     (unlinked SEGMENT levels only; new projects get `Transcription`), then iframes
     `tratt.<host>/?workspace=visp&projectId=<id>&level=<name>`. TRATT connects to
