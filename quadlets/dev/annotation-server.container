@@ -41,7 +41,18 @@ DropCapability=ALL
 NoNewPrivileges=true
 
 # Resource limits
-PodmanArgs=--memory=256m --cpus=0.5 --pids-limit=100
+PodmanArgs=--memory=512m --cpus=0.5 --pids-limit=100
+
+# DEV MODE: hot reload, with nodemon as PID 1 instead of the image CMD 'npm run dev'.
+# npm as PID 1 exits at once on SIGTERM, killing node before it closes its websockets
+# with 1012 (Service Restart); nodemon passes the signal on and waits for node.
+#   --signal SIGTERM  nodemon defaults to SIGUSR2, which src/main.js does not handle;
+#                     SIGTERM makes a reload close clients like 'podman stop' does
+#   --exitcrash       a crash ends the container, so systemd's Restart=always applies
+#   src/main.js       as a script argument, not --exec: nodemon then forks node itself,
+#                     where --exec runs 'sh -c', which takes the SIGTERM and dies
+#                     leaving node to be killed with the container
+Exec=node_modules/.bin/nodemon --signal SIGTERM --exitcrash --watch src --ext js,json src/main.js
 
 [Service]
 Restart=always
