@@ -68,7 +68,7 @@ Volume=/etc/localtime:/etc/localtime:ro
 Volume=@@PROJECT_DIR@@/mounts/repositories:/repositories:Z
 
 # Resource limits
-PodmanArgs=--memory=512m --cpus=1.0 --pids-limit=300
+PodmanArgs=--memory=1024m --cpus=1.0 --pids-limit=300
 
 [Service]
 Restart=always
