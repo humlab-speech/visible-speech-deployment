@@ -31,8 +31,8 @@
     "local-idp": "docker.io/cirrusid/simplesamlphp:v2.5.3.1.20261023T014150",
     "matomo": "docker.io/library/matomo:5.14.3",
     "matomo-db": "docker.io/library/mariadb:10.11.20",
-    "mongo": "docker.io/library/mongo:7.0.48",
-    "placeholder": "docker.io/library/nginx:1.30.8-alpine3.24",
+    "mongo": "docker.io/library/mongo:7.0.50",
+    "placeholder": "docker.io/library/nginx:1.30.9-alpine3.24",
     "tratt-build": "docker.io/library/node:24.23.0-trixie-slim"
   },
   "vendored": {}

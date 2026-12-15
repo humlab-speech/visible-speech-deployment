@@ -42,7 +42,7 @@ RUN npm run build:svelte
 ############################
 # 4) Production stage (serves built assets)
 ############################
-FROM docker.io/library/nginx:1.30.8-alpine3.24 AS production
+FROM docker.io/library/nginx:1.30.9-alpine3.24 AS production
 
 # Patch the Alpine packages past the tag's build date.
 RUN apk upgrade --no-cache

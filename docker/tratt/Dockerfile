@@ -48,7 +48,7 @@ COPY . .
 RUN npm run build:release
 
 # Stage 2: Serve the built files with Apache HTTPD
-FROM docker.io/library/httpd:2.4.71
+FROM docker.io/library/httpd:2.4.72
 
 # The httpd tag pins Apache itself; the Debian packages underneath are only as
 # new as the tag's build date. Upgrade them so a --no-cache rebuild picks up
