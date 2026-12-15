@@ -99,7 +99,7 @@ def ensure_cert(spec: dict) -> bool:
     return True
 
 
-def ensure_certs(project_dir: Path, base_domain: str) -> None:
+def ensure_certs(project_dir: Path, base_domain: str, *, manage_sp_cert: bool = True) -> None:
     """Ensure all certificates required by VISP exist and are valid.
 
     Three cert types:
@@ -171,6 +171,14 @@ def ensure_certs(project_dir: Path, base_domain: str) -> None:
     ]
 
     for spec in cert_specs:
+        if not manage_sp_cert and spec["cert"].parent.name == "sp-cert":
+            existing = spec["cert"].exists()
+            print(color(
+                f"  ○ Shibboleth SP cert {'left untouched' if existing else 'not created (federation box: provision via your IdP/SWAMID)'}"
+                " — LOCAL_IDP_ENABLED=false or federation BASE_DOMAIN",
+                Colors.CYAN,
+            ))
+            continue
         ensure_cert(spec)
 
     print()

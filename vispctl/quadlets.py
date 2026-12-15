@@ -35,6 +35,32 @@ def local_idp_enabled(env_vars: dict[str, str]) -> bool:
     return parse_env_bool(env_vars.get("LOCAL_IDP_ENABLED"), default=True)
 
 
+def is_self_hosted_domain(env_vars: dict[str, str]) -> bool:
+    """True when BASE_DOMAIN is a bench/dev domain that owns its own IdP."""
+    return env_vars.get("BASE_DOMAIN", "").strip().lower() in _SELF_HOSTED_DOMAINS
+
+
+def local_idp_selected(env_vars: dict[str, str], mode: str | None = None) -> bool:
+    """Whether the bundled SimpleSAMLphp IdP is *this box's* IdP.
+
+    An explicit LOCAL_IDP_ENABLED always wins. Unset is not simply "true":
+    on a federation domain it means "the federation is the IdP" — so the
+    default is domain-aware (0018: unset used to enable the IdP and rotate
+    the SWAMID-pinned SP cert on production federation boxes). Dev mode is
+    self-contained by definition.
+    """
+    from .runner import parse_env_bool
+
+    raw = env_vars.get("LOCAL_IDP_ENABLED")
+    if raw is not None and raw.strip() != "":
+        return parse_env_bool(raw)
+    if mode is None:
+        mode = get_current_mode()
+    if mode == "dev":
+        return True
+    return is_self_hosted_domain(env_vars)
+
+
 def _shibboleth_tokens(env_vars: dict[str, str]) -> dict[str, str]:
     """Tokens selecting the SP's IdP source: local IdP or SWAMID federation.
 
@@ -300,6 +326,7 @@ def cmd_apply(
         return
 
     to_update = drifted + not_installed
+    install_failed: list[str] = []
     if to_update:
         print(color(f"=== Applying quadlet changes ({mode} mode) ===", Colors.CYAN))
         print()
@@ -314,7 +341,6 @@ def cmd_apply(
         print()
 
         print(color("Installing quadlets...", Colors.CYAN))
-        install_failed: list[str] = []
         try:
             install_quadlets(quadlets_dir, systemd_dir, to_update, render_quadlet_template, force=True)
         except QuadletInstallError as exc:

@@ -69,11 +69,20 @@ def get_disabled_optional_services(project_dir: Path | None = None) -> dict[str,
     if project_dir is None:
         project_dir = get_config().project_dir
     env_vars = load_env_file(Path(project_dir) / ".env")
-    return {
-        svc: var
-        for svc, var in OPTIONAL_SERVICE_ENV_FLAGS.items()
-        if not parse_env_bool(env_vars.get(var), default=True)
-    }
+    disabled = {}
+    for svc, var in OPTIONAL_SERVICE_ENV_FLAGS.items():
+        raw = env_vars.get(var)
+        if var == "LOCAL_IDP_ENABLED" and (raw is None or raw.strip() == ""):
+            # Domain-aware default: unset on a federation prod box means the
+            # federation is the IdP (0018); explicit values still win.
+            from .quadlets import local_idp_selected
+
+            if not local_idp_selected(env_vars):
+                disabled[svc] = var
+            continue
+        if not parse_env_bool(raw, default=True):
+            disabled[svc] = var
+    return disabled
 
 
 def get_runtime_services(

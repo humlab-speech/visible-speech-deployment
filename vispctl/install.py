@@ -1018,16 +1018,29 @@ def run_install(
     sync_octra_redirect_vhost(project_dir, env_vars)
     print()
 
-    # --- Phase 8: certs + local IdP files (dev, or prod with local-idp) ---
-    from .quadlets import local_idp_enabled as _idp_on
+    # --- Phase 8: certs + local IdP files ---
+    from .quadlets import is_self_hosted_domain, local_idp_selected
 
-    if mode == "dev" or _idp_on(env_vars):
+    idp_selected = local_idp_selected(env_vars, mode)
+    if mode == "dev" or idp_selected:
         from .certs import ensure_certs, setup_local_idp_files
 
         base_domain = env_vars.get("BASE_DOMAIN", "").strip()
         if base_domain:
-            ensure_certs(project_dir, base_domain)
-        setup_local_idp_files(project_dir, env_vars)
+            # A federation box's sp-cert pair is federated trust: never
+            # created or rotated implicitly — only dev, self-hosted domains,
+            # or an explicit LOCAL_IDP_ENABLED=true (which opts into the IdP
+            # and everything it needs).
+            from .runner import parse_env_bool
+
+            explicit_opt_in = parse_env_bool(env_vars.get("LOCAL_IDP_ENABLED"), default=False)
+            ensure_certs(
+                project_dir,
+                base_domain,
+                manage_sp_cert=(mode == "dev" or is_self_hosted_domain(env_vars) or explicit_opt_in),
+            )
+        if idp_selected:
+            setup_local_idp_files(project_dir, env_vars)
         print()
 
     # --- Phase 8b: node_modules for dev source-mounted services (dev only) ---

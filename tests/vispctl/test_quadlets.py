@@ -292,3 +292,15 @@ def test_setup_env_files_warns_per_service_when_example_missing(tmp_path, capsys
     assert "annotation-server/.env-example not found" in out
     assert "Created external/wsrng-server/.env" in out
     assert "wsrng-server/.env-example not found" not in out
+
+
+def test_local_idp_selected_domain_aware_default():
+    from vispctl.quadlets import local_idp_selected
+
+    assert local_idp_selected({"BASE_DOMAIN": "visp.local"}, "prod") is True
+    assert local_idp_selected({"BASE_DOMAIN": "visp.humlab.umu.se"}, "prod") is False
+    assert local_idp_selected({"BASE_DOMAIN": "visp.humlab.umu.se"}, "dev") is True
+    # explicit beats default in both directions
+    assert local_idp_selected({"BASE_DOMAIN": "visp.humlab.umu.se", "LOCAL_IDP_ENABLED": "true"}, "prod") is True
+    assert local_idp_selected({"BASE_DOMAIN": "visp.local", "LOCAL_IDP_ENABLED": "false"}, "dev") is False
+    assert local_idp_selected({"BASE_DOMAIN": "visp.local", "LOCAL_IDP_ENABLED": "0"}, "prod") is False

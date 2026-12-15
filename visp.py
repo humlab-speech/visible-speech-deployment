@@ -290,6 +290,12 @@ def cmd_install(args):
 
     cfg = get_config()
     mode = getattr(args, "mode", None) or get_current_mode()
+    # Persist the mode ABOUT to be installed before the optional-service
+    # filter resolves local-idp's domain-aware default (0018): a first-time
+    # prod install used to be judged by the absent (dev) mode file.
+    from vispctl.quadlets import set_current_mode as _set_mode_early
+
+    _set_mode_early(mode)
     services = resolve_services(args.service, cfg.project_dir)
     run_install(
         project_dir=cfg.project_dir,
