@@ -20,7 +20,18 @@ _DEFAULT_MODE = "dev"
 
 
 def _get_project_dir() -> Path:
-    """Return project directory from config."""
+    """Return project directory from config.
+
+    Imported lazily on purpose: the module-level binding freezes whatever
+    ``get_config`` pointed at during import, so a test that monkeypatches
+    ``vispctl.config.get_config`` never reaches it and ``get_current_mode()``
+    silently reads the working tree's ``.visp-mode`` instead of the patched
+    project dir — which makes the suite order-dependent (any module that
+    imports this one first wins) and tree-dependent (green on a prod box, red
+    on a clean checkout, whose default mode is dev).
+    """
+    from .config import get_config
+
     return get_config().project_dir
 
 
