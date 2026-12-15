@@ -950,50 +950,161 @@ def test_next_steps_dev_lists_missing_node_modules(next_steps_tree, monkeypatch,
     assert "npm session-manager" not in capsys.readouterr().out
 
 
-# ── Shibboleth source assert (0016: refuse to write units with unusable SP config) ──
+# ── Shibboleth source assert (0016/0017): validate-then-write, raise channel ──
 
 
-def _shib_install(tmp_path, source_state):
-    """install_quadlets with one apache unit mounting a shibboleth2.xml under tmp."""
+def _shib_env(tmp_path, sources: dict[str, str | None]):
+    """Write /etc/shibboleth-mounted sources under tmp; value None = absent."""
     import pytest
 
+    from vispctl.exceptions import QuadletInstallError
     from vispctl.install import install_quadlets
     from vispctl.service import Service
 
-    project = tmp_path / "proj"
-    qdir = tmp_path / "quadlets"
-    sdir = tmp_path / "systemd"
-    sdir.mkdir()
-    qdir.mkdir()
-    host = project / "mounts" / "apache" / "saml" / "local-idp"
-    host.mkdir(parents=True)
-    target = host / "shibboleth2.xml"
-    if source_state == "missing":
-        pass
-    elif source_state == "empty":
-        target.touch()
-    else:
-        target.write_text("<SPConfig/>")
-    (qdir / "apache.container").write_text(
-        f"Volume={host / 'shibboleth2.xml'}:/etc/shibboleth/shibboleth2.xml:Z\n"
-        f"Volume={host}/attrmap.txt:/etc/shibboleth/attrmap.txt:Z\n"  # not a checked dest
-    )
+    n = str(sorted(tmp_path.rglob("apache.container")).__len__()) + str(len(list(tmp_path.glob("p*"))))
+    project = tmp_path / ("p" + n) / "proj"
+    qdir = tmp_path / ("q" + n)
+    sdir = tmp_path / ("s" + n)
+    sdir.mkdir(parents=True)
+    qdir.mkdir(parents=True)
+    hostdir = project / "mounts" / "apache" / "saml" / "local-idp"
+    hostdir.mkdir(parents=True)
+    lines = []
+    for fname, content in sources.items():
+        f = hostdir / fname
+        if content is None:
+            pass
+        elif content == "":
+            f.touch()
+        else:
+            f.write_text(content)
+        lines.append(f"Volume={f}:/etc/shibboleth/{fname}:Z")
+    lines.append(f"Volume={hostdir}/attrmap.txt:/etc/shibboleth/attrmap.txt:Z")  # unclassified dest
+    (qdir / "apache.container").write_text("\n".join(lines) + "\n")
+    (qdir / "mongo.container").write_text("Environment=ONE=1\n")
     svc = Service("apache", "container", "apache.container")
-    installed, skipped, errors = install_quadlets(qdir, sdir, [svc], lambda c: c, force=True)
-    wrote_unit = (sdir / "apache.container").exists()
-    return installed, errors, wrote_unit
+    mongo = Service("mongo", "container", "mongo.container")
+    return install_quadlets, QuadletInstallError, qdir, sdir, [svc, mongo]
 
 
-def test_install_quadlets_refuses_missing_shib_config(tmp_path):
-    installed, errors, wrote = _shib_install(tmp_path, "missing")
-    assert errors == ["apache.container"] and installed == [] and not wrote
+def test_install_quadlets_raises_and_writes_healthy_siblings(tmp_path):
+    install_quadlets, Exc, qdir, sdir, svcs = _shib_env(tmp_path, {"shibboleth2.xml": None, "attribute-map.xml": "x", "protocols.xml": "x", "idp-metadata.xml": "x"})
+    with pytest.raises(Exc) as ei:
+        install_quadlets(qdir, sdir, svcs, lambda c: c, force=True)
+    assert ei.value.errors == ["apache.container"]
+    assert (sdir / "mongo.container").exists()          # healthy sibling installed
+    assert not (sdir / "apache.container").exists()     # failed unit absent (was never there)
 
 
-def test_install_quadlets_refuses_empty_shib_config(tmp_path):
-    installed, errors, wrote = _shib_install(tmp_path, "empty")
-    assert errors == ["apache.container"] and installed == [] and not wrote
+def _sdir_for(tmp_path):  # helper for the second-scenario tests
+    return sorted(tmp_path.glob("s*"))
 
 
-def test_install_quadlets_accepts_real_shib_config(tmp_path):
-    installed, errors, wrote = _shib_install(tmp_path, "ok")
-    assert installed == ["apache.container"] and errors == [] and wrote
+def test_failed_unit_leaves_preexisting_copy_intact(tmp_path):
+    """THE M4 regression: current code unlinks first, so this fails on b72c120."""
+    install_quadlets, Exc, qdir, sdir, svcs = _shib_env(tmp_path, {"shibboleth2.xml": "", "attribute-map.xml": "x", "protocols.xml": "x", "idp-metadata.xml": "x"})
+    (sdir / "apache.container").write_text("OLD UNIT CONTENT")
+    with pytest.raises(Exc):
+        install_quadlets(qdir, sdir, svcs, lambda c: c, force=True)
+    assert (sdir / "apache.container").read_text() == "OLD UNIT CONTENT"
+
+
+def test_empty_attribute_map_is_fatal(tmp_path):
+    """attribute-map.xml empty = shibd releases zero attributes, all green."""
+    install_quadlets, Exc, qdir, sdir, svcs = _shib_env(tmp_path, {"shibboleth2.xml": "x", "attribute-map.xml": "", "protocols.xml": "x", "idp-metadata.xml": "x"})
+    with pytest.raises(Exc):
+        install_quadlets(qdir, sdir, svcs, lambda c: c, force=True)
+
+
+def test_protocols_and_federation_metadata_are_fatal(tmp_path):
+    """swamid-idp.xml dest contains no 'metadata' — the 0016 regex missed it."""
+    install_quadlets, Exc, qdir, sdir, svcs = _shib_env(tmp_path, {"shibboleth2.xml": "x", "attribute-map.xml": "x", "protocols.xml": "", "idp-metadata.xml": "x"})
+    with pytest.raises(Exc):
+        install_quadlets(qdir, sdir, svcs, lambda c: c, force=True)
+    install_quadlets, Exc, qdir, sdir, svcs = _shib_env(tmp_path, {"shibboleth2.xml": "x", "attribute-map.xml": "x", "protocols.xml": "x", "swamid-idp.xml": ""})
+    with pytest.raises(Exc):
+        install_quadlets(qdir, sdir, svcs, lambda c: c, force=True)
+
+
+def test_md_signer_warns_on_self_hosted_but_blocks_federation(tmp_path):
+    import io
+    from contextlib import redirect_stdout
+
+    # self-hosted source path: 0-byte md-signer2.crt = warn, install proceeds
+    install_quadlets, Exc, qdir, sdir, svcs = _shib_env(tmp_path, {"shibboleth2.xml": "x", "attribute-map.xml": "x", "protocols.xml": "x", "idp-metadata.xml": "x", "md-signer2.crt": ""})
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        installed, skipped, errors = install_quadlets(qdir, sdir, svcs, lambda c: c, force=True)
+    assert "apache.container" in installed
+    assert "md-signer2" in buf.getvalue()
+
+    # federation source path (under saml/swamid/): same file is fatal
+    from vispctl.install import _assert_shibboleth_sources
+    fed = tmp_path / "proj" / "mounts" / "apache" / "saml" / "swamid" / "x.example" / "md-signer2.crt"
+    fed.parent.mkdir(parents=True)
+    unit = f"Volume={fed}:/etc/shibboleth/md-signer2.crt:Z\n"
+    with pytest.raises(Exception, match="md-signer2"):
+        _assert_shibboleth_sources(unit, "apache")
+
+
+def test_apply_aborts_after_partial_success(monkeypatch, tmp_path):
+    """cmd_apply must converge the healthy subset, restart it, then exit non-zero."""
+    import pytest
+
+    from vispctl import quadlets as qmod
+    from vispctl.exceptions import QuadletInstallError
+    from vispctl.service import Service
+
+    calls: dict = {"stopped": None, "started": None}
+
+    class FakeRunner:
+        def systemctl(self, *a, **k):
+            import subprocess
+            return subprocess.CompletedProcess(a, 0, "", "")
+        def unit_is_active(self, n): return True
+
+    class FakeIM:
+        def __init__(self, *a, **k): pass
+        def get_stale_containers(self, svcs): return []
+
+    class FakeSM:
+        def __init__(self, *a, **k): pass
+        def stop(self, names): calls["stopped"] = list(names)
+        def start(self, names): calls["started"] = list(names); return []
+
+    import vispctl.images as imod
+    import vispctl.install as imod2
+    import vispctl.service as svcmod
+    import vispctl.service_manager as smod
+
+    apache = Service("apache", "container", "apache.container")
+    mongo = Service("mongo", "container", "mongo.container")
+
+    monkeypatch.setattr(qmod, "get_quadlet_drift", lambda *a, **k: ([apache, mongo], []))
+    monkeypatch.setattr(qmod, "get_current_mode", lambda: "prod")
+    monkeypatch.setattr(qmod, "get_quadlets_dir", lambda m: tmp_path / "q")
+    monkeypatch.setattr(qmod, "render_quadlet_template", lambda c: c)
+    monkeypatch.setattr(qmod, "get_config", lambda: type("C", (), {"project_dir": tmp_path, "systemd_dir": tmp_path / "s", "runner": FakeRunner()})())
+    monkeypatch.setattr(svcmod, "resolve_services", lambda spec, pd: [apache, mongo])
+    import vispctl.images as imod
+    monkeypatch.setattr(imod, "ImageManager", FakeIM)
+    import vispctl.service_manager as smod
+    monkeypatch.setattr(smod, "ServiceManager", FakeSM)
+    import vispctl.service as svcmod
+    monkeypatch.setattr(svcmod, "get_runtime_services", lambda *a, **k: [apache, mongo])
+
+    import vispctl.install as imod2
+    def fake_install(qd, sd, svcs, render, force=False):
+        sd.mkdir(parents=True, exist_ok=True)
+        (sd / "mongo.container").write_text("ok")
+        raise QuadletInstallError("apache bad", ["apache.container"])
+    monkeypatch.setattr(imod2, "install_quadlets", fake_install)
+
+    (tmp_path / "q").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "q" / "apache.container").write_text("x")
+    (tmp_path / "q" / "mongo.container").write_text("x")
+
+    with pytest.raises(QuadletInstallError, match="apache"):
+        qmod.cmd_apply(type("A", (), {"service": "all"})())
+    assert calls["stopped"] and "apache" not in calls["stopped"]   # failed unit NOT stopped
+    assert calls["started"] == ["mongo"]

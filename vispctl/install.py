@@ -557,18 +557,30 @@ def sync_octra_redirect_vhost(project_dir: Path, env_vars: dict[str, str]) -> No
             print(color(f"  ✓ Removed octra.* redirect vhost ({vdir}) — TRATT_SUBDOMAIN=octra", Colors.DIM))
 
 
-def _assert_shibboleth_sources(rendered: str, svc_name: str) -> None:
-    """Refuse to write a unit whose Shibboleth SP config sources are absent or empty.
+# Failure class per mounted name: FATAL = auth fails silently or web server
+# hard-fails when the source is missing/empty; WARN = degraded but loud, or
+# unused on this domain class. attribute-map.xml empty = shibd releases ZERO
+# attributes with everything green; protocols.xml empty = IdP trust empty.
+# md-signer2.crt is 0 bytes on self-hosted boxes by design (no federation
+# signing there) — fatal only when the source lives under saml/swamid/.
+_SHIB_FATAL = ("shibboleth2.xml", "attribute-map.xml", "protocols.xml", "idp-metadata.xml", "swamid-idp.xml")
+_SHIB_WARN = ("swamid-idp-transitive.xml", "shibd.logger")
 
-    Phase 5 scaffolds missing dotted Volume sources as 0-byte files, so the
-    failure that reaches an admin is shibd or Apache dying on empty config —
-    for the SP files this deployment is responsible for, fail here instead
-    and name the paths (0008's federation path regression is the motivating
-    case: saml/swamid/shibboleth2.xml existed on no box).
+
+def _assert_shibboleth_sources(rendered: str, svc_name: str) -> list[str]:
+    """Refuse to write a unit whose Shibboleth SP config sources are unusable.
+
+    Phase 5 scaffolds missing Volume sources as 0-byte placeholder FILES, so
+    'missing' usually presents as 'empty', and the failure that would reach an
+    admin is a running Apache serving an SP with dead or empty config —
+    the 0008 federation regression is the motivating case (mounted path
+    existed on no box; a placeholder Apache happily ran). Returns warnings;
+    raises on fatal findings.
     """
-    import re
+    from .exceptions import ConfigError
 
-    bad: list[str] = []
+    fatal: list[str] = []
+    warnings: list[str] = []
     for line in rendered.splitlines():
         if not line.startswith("Volume="):
             continue
@@ -576,16 +588,29 @@ def _assert_shibboleth_sources(rendered: str, svc_name: str) -> None:
         host, dest = fields[0], fields[1] if len(fields) > 1 else ""
         if "/etc/shibboleth/" not in dest:
             continue
-        if not re.search(r"(shibboleth2\.xml|metadata[^:]*\.xml)$", dest):
+        name = dest.rsplit("/", 1)[-1]
+        if name in _SHIB_WARN:
+            kind = "warn"
+        elif name == "md-signer2.crt":
+            kind = "fatal" if "/saml/swamid/" in host else "warn"
+        elif name in _SHIB_FATAL or name.endswith("metadata.xml"):
+            kind = "fatal"
+        else:
             continue
         source = Path(host)
-        if not source.is_file() or source.stat().st_size == 0:
-            bad.append(f"{source} ({'missing' if not source.exists() else 'empty'})")
-    if bad:
+        if source.is_file() and source.stat().st_size > 0:
+            continue
+        label = f"{source} ({'missing' if not source.exists() else 'empty'})"
+        (fatal if kind == "fatal" else warnings).append(label)
+    for label in warnings:
+        print(color(f"  ⚠ Shibboleth source unusable but non-fatal here: {label}", Colors.YELLOW))
+    if fatal:
         raise ConfigError(
-            f"{svc_name}: Shibboleth SP config sources unusable: " + ", ".join(bad)
-            + " — run ./visp.py install --force (Phase 8 renders them) and check LOCAL_IDP_ENABLED/BASE_DOMAIN"
+            f"{svc_name}: Shibboleth SP config sources unusable: " + ", ".join(fatal)
+            + " — run ./visp.py install --force (Phase 8 renders/adopts them); "
+            "on a federation box check LOCAL_IDP_ENABLED and the committed saml/swamid/<domain>/ config"
         )
+    return warnings
 
 
 def install_quadlets(
@@ -601,14 +626,25 @@ def install_quadlets(
 
     Only services whose ``.file`` exists in *quadlets_dir* are processed.
 
-    Returns ``(installed, skipped, errors)`` — lists of service file names.
+    Renders and validates EVERY unit in memory before touching the target
+    directory: a unit that fails validation leaves any previously installed
+    copy byte-intact (the pre-0017 order unlinked first and asserted after,
+    so the guard destroyed the unit it was guarding and — swallowed by the
+    caller — exited 0). Raises QuadletInstallError listing all failed units
+    after still installing the healthy ones.
+
+    Returns ``(installed, skipped, errors)``; ``errors`` is non-empty only on
+    the raise path.
     """
+    from .exceptions import QuadletInstallError
+
     installed: list[str] = []
     skipped: list[str] = []
     errors: list[str] = []
 
     available = [s for s in services if (quadlets_dir / s.file).exists()]
 
+    prepared: list[tuple[Service, Path, str]] = []
     for svc in available:
         source = quadlets_dir / svc.file
         target = systemd_dir / svc.file
@@ -618,24 +654,34 @@ def install_quadlets(
             errors.append(svc.file)
             continue
 
-        if target.exists() or target.is_symlink():
-            if not force:
-                print(color(f"  ○ {svc.file}: already installed", Colors.YELLOW))
-                skipped.append(svc.file)
-                continue
-            target.unlink()
+        if (target.exists() or target.is_symlink()) and not force:
+            print(color(f"  ○ {svc.file}: already installed", Colors.YELLOW))
+            skipped.append(svc.file)
+            continue
 
         try:
-            content = source.read_text()
-            rendered = render_fn(content)
+            rendered = render_fn(source.read_text())
             _assert_shibboleth_sources(rendered, svc.name)
-            target.write_text(rendered)
-            print(color(f"  ✓ {svc.file}: installed", Colors.GREEN))
-            installed.append(svc.file)
         except Exception as e:
             print(color(f"  ✗ {svc.file}: {e}", Colors.RED))
             errors.append(svc.file)
+            continue
+        prepared.append((svc, target, rendered))
 
+    for svc, target, rendered in prepared:
+        if target.is_symlink():
+            target.unlink()
+        target.write_text(rendered)
+        print(color(f"  ✓ {svc.file}: installed", Colors.GREEN))
+        installed.append(svc.file)
+
+    if errors:
+        raise QuadletInstallError(
+            f"{len(errors)} quadlet unit(s) failed validation and were NOT written: "
+            + ", ".join(errors)
+            + " — previously installed copies left untouched",
+            errors,
+        )
     return installed, skipped, errors
 
 

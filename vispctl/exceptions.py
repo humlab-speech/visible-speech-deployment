@@ -11,6 +11,7 @@ __all__ = [
     "InstallationError",
     "MongoError",
     "NetworkError",
+    "QuadletInstallError",
     "ServiceError",
     "UserError",
     "VispError",
@@ -47,6 +48,14 @@ class DeployError(VispError):
 
 class InstallationError(VispError):
     """Install-phase failure (netavark, networks, quadlets)."""
+
+
+class QuadletInstallError(InstallationError):
+    """One or more quadlet units failed validation; targets were not touched."""
+
+    def __init__(self, message: str, errors: list[str] | None = None):
+        super().__init__(message)
+        self.errors = errors or []
 
 
 class NetworkError(VispError):

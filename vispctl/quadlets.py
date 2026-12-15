@@ -254,6 +254,7 @@ def cmd_apply(
     network_services=None,
 ) -> None:
     """Apply quadlet changes and restart containers running stale images."""
+    from .exceptions import QuadletInstallError
     from .images import ImageManager
     from .install import install_quadlets
     from .service import get_runtime_services, resolve_services
@@ -313,7 +314,17 @@ def cmd_apply(
         print()
 
         print(color("Installing quadlets...", Colors.CYAN))
-        install_quadlets(quadlets_dir, systemd_dir, to_update, render_quadlet_template, force=True)
+        install_failed: list[str] = []
+        try:
+            install_quadlets(quadlets_dir, systemd_dir, to_update, render_quadlet_template, force=True)
+        except QuadletInstallError as exc:
+            # Healthy units are already on disk; failed ones keep their previous
+            # file. Converge what we can, restart what we can, then abort —
+            # never stop a container whose unit failed validation (pre-0017 this
+            # path deleted apache's unit, stopped the live apache, failed to
+            # restart it, and reported success).
+            install_failed = exc.errors
+            print(color(f"  ✗ {len(install_failed)} unit(s) failed validation: {', '.join(install_failed)}", Colors.RED))
         print()
 
         print(color("Reloading systemd daemon...", Colors.CYAN))
@@ -324,7 +335,9 @@ def cmd_apply(
         print(color("  Daemon reloaded", Colors.GREEN))
         print()
 
-    quadlet_restart = [svc for svc in to_update if svc.file.endswith(".container")]
+    quadlet_restart = [
+        svc for svc in to_update if svc.file.endswith(".container") and svc.file not in install_failed
+    ]
     restart_targets = quadlet_restart + stale_image_only
 
     if not restart_targets:
@@ -341,6 +354,12 @@ def cmd_apply(
     sm = ServiceManager(runner, get_runtime_services(project_dir, include_disabled=True))
     target_names = [svc.name for svc in restart_targets]
     sm.stop(target_names)
-    sm.start(target_names)
+    start_failed = sm.start(target_names)
     print()
+    if install_failed or start_failed:
+        raise QuadletInstallError(
+            "apply converged everything except: "
+            + ", ".join(sorted(set(install_failed) | {f"{n} (start failed)" for n in start_failed})),
+            sorted(set(install_failed) | set(start_failed)),
+        )
     print(color("Done.", Colors.GREEN))
